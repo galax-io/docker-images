@@ -29,7 +29,7 @@ RUN --mount=type=cache,id=noble-apt-cache,target=/var/cache/apt,sharing=locked \
 COPY --chmod=0755 <<'EOF' /usr/local/bin/fetched
 #!/bin/bash
 set -euo pipefail
-curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 --output "$2" "$1"
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' --tlsv1.2 --output "$2" "$1"
 case "$3" in
   sha512-*) test "sha512-$(openssl dgst -sha512 -binary "$2" | base64 -w0)" = "$3" ;;
   *) echo "$3  $2" | sha512sum --check --strict --quiet ;;

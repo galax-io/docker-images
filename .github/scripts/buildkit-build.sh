@@ -10,6 +10,8 @@ set -euo pipefail
 
 CONTEXT_DIR="${CONTEXT_DIR:-.}"
 PUSH_IMAGE="${PUSH_IMAGE:-true}"
+# false: the build writes no cache to the registry; with PUSH_IMAGE=false it writes nothing there.
+CACHE_EXPORT="${CACHE_EXPORT:-true}"
 OUTPUT_FLAGS="${OUTPUT_FLAGS:-oci-mediatypes=true,name-canonical=true,push=${PUSH_IMAGE}}"
 BUILDKIT_ADDR="${BUILDKIT_ADDR:-tcp://127.0.0.1:1234}"
 BUILDKITD_BIN="${BUILDKITD_BIN:-/usr/local/bin/buildkitd}"
@@ -47,9 +49,12 @@ buildctl_args=(
   --local "dockerfile=${CONTEXT_DIR}"
   --opt "filename=${DOCKERFILE_PATH}"
   --import-cache "type=registry,ref=${CACHE_REF}"
-  --export-cache "type=registry,ref=${CACHE_REF},mode=max,image-manifest=true,oci-mediatypes=true"
   --output "${image_output}"
 )
+
+if [[ "${CACHE_EXPORT}" == "true" ]]; then
+  buildctl_args+=(--export-cache "type=registry,ref=${CACHE_REF},mode=max,image-manifest=true,oci-mediatypes=true")
+fi
 
 if [[ -n "${BUILD_ARGS:-}" ]]; then
   while IFS= read -r build_arg; do

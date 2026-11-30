@@ -4,7 +4,7 @@ Production-oriented container images for the Galaxio team.
 
 ## Images
 
-Every image here is built on `debian:bookworm-slim`, through this chain:
+Every Gatling image here is built on `debian:bookworm-slim`, through this chain (the [agent runner](#galaxio-agent-runnerdockerfile) stands apart):
 
 ```text
 java.Dockerfile  (galaxioteam/base-jdk, debian:bookworm-slim + JDK)
@@ -146,6 +146,33 @@ Override the Maven/Gatling goal:
 ```bash
 docker run --rm galaxioteam/gatling-runtime:local test gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation
 ```
+
+### `galaxio-agent-runner.Dockerfile`
+
+`galaxioteam/galaxio-agent-runner`: the sandbox image of an agent call in the Galaxio SDLC. Ubuntu 24.04 pinned by digest, for `linux/amd64` and `linux/arm64`:
+
+- `git`, `gh`
+- Claude Code and Codex at the versions of the SDLC engine's lockfile, in `/usr/local/bin`, with Codex's code-mode host and `ripgrep`
+- non-root user `65532`; no JDK, no build tool, no `WORKDIR`, `ENTRYPOINT` or `CMD`
+
+Build it on this machine (nothing is pushed), as `galaxioteam/galaxio-agent-runner:local` or the tag you give:
+
+```bash
+scripts/build-agent-runner.sh
+```
+
+#### Your own runner
+
+Build on it to give the agents your tools, here `unzip`:
+
+```dockerfile
+FROM galaxioteam/galaxio-agent-runner:<version>
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
+USER nonroot:nonroot
+```
+
+Name the built image in the tenant's `tenant.yaml`, as `spec.sandbox.image`. Keep the tools above where they are and set no `WORKDIR`; the engine runs the sandbox as user `65532` and stops a call whose image lacks a tool or has another version of a CLI.
 
 ## Production guidance
 

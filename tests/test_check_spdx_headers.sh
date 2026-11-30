@@ -297,7 +297,7 @@ printf 'PASS: FR-003: with no argument the checker covers resources/ and .github
 # FR-002, FR-009, SC-001, SC-002: the repository's own scripts pass, and removing the header from either of the two
 # existing scripts turns the checker red on a scratch copy and names that file.
 (cd "${REPO_ROOT}" && bash "${CHECKER}") >"${out_file}" 2>"${err_file}" || fail "the repository's own scripts fail: $(cat "${err_file}")"
-assert_equals "ok: 3 shell scripts carry the SPDX header" "$(cat "${out_file}")" "stdout on the repository"
+assert_equals "ok: 4 shell scripts carry the SPDX header" "$(cat "${out_file}")" "stdout on the repository"
 assert_file_empty "${err_file}"
 for script in resources/sbt-warmup.sh .github/scripts/buildkit-build.sh; do
   scratch="$(new_dir)"

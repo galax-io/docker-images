@@ -2,7 +2,7 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: docker-images
-  description: Production-oriented container base images for the Galaxio team (distroless Java, Gatling builders/runtime, debug images) and the agent runner image of the Galaxio SDLC
+  description: Production-oriented container base images for the Galaxio team (distroless Java, Gatling builders/runtime, debug images) and the agent runner and builder images of the Galaxio SDLC
   annotations:
     github.com/project-slug: galax-io/docker-images
     galaxio.io/uses.galaxio-cli: "api: builder image installs the CLI binary; galaxioteam/galaxio is the root image"

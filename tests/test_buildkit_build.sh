@@ -106,6 +106,57 @@ fi
 
 printf 'PASS: buildkit helper writes nothing to the registry with PUSH_IMAGE=false and CACHE_EXPORT=false\n'
 
+# Runs the helper with the variables of "$@" over a build that publishes nothing.
+unpublished() {
+  : >"${log_file}"
+  : >"${args_file}"
+  (
+    cd "${REPO_ROOT}"
+    env PATH="${mockbin}:/usr/bin:/bin" \
+      IMAGE_NAME='docker.io/example/app' \
+      IMAGE_TAGS='latest' \
+      DOCKERFILE_PATH='Dockerfile' \
+      CACHE_REF='docker.io/example/cache:app' \
+      BUILDKITD_BIN="${mockbin}/buildkitd" \
+      BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
+      PUSH_IMAGE='false' \
+      CACHE_EXPORT='false' \
+      "$@" bash "${SCRIPT}"
+  )
+}
+
+layout="${tmpdir}/parent-oci"
+unpublished OCI_LAYOUT_DIR="${layout}"
+assert_file_contains "${args_file}" "type=oci,dest=${layout},tar=false"
+if grep -F -- 'type=image' "${args_file}" >/dev/null; then
+  fail "expected an OCI layout instead of an image"
+fi
+
+printf 'PASS: buildkit helper writes an OCI layout for OCI_LAYOUT_DIR\n'
+
+if unpublished OCI_LAYOUT_DIR="${layout}" PUSH_IMAGE='true' >/dev/null 2>&1; then
+  fail "expected OCI_LAYOUT_DIR to be refused for a build that pushes"
+fi
+
+printf 'PASS: buildkit helper refuses OCI_LAYOUT_DIR for a build that pushes\n'
+
+mkdir -p "${layout}"
+printf '{"schemaVersion":2,"manifests":[{"digest":"sha256:%064d"}]}\n' 7 >"${layout}/index.json"
+unpublished OCI_CONTEXT="parent=${layout}"
+assert_file_contains "${args_file}" "--oci-layout"
+assert_file_contains "${args_file}" "parent=${layout}"
+assert_file_contains "${args_file}" "context:parent=oci-layout://parent@sha256:$(printf '%064d' 7)"
+
+printf 'PASS: buildkit helper takes a FROM from an OCI layout for OCI_CONTEXT\n'
+
+printf '{"schemaVersion":2,"manifests":[]}\n' >"${layout}/index.json"
+if unpublished OCI_CONTEXT="parent=${layout}" >/dev/null 2>&1; then
+  fail "expected a layout with no image to be refused"
+fi
+[[ ! -s "${args_file}" ]] || fail "expected no build on a layout with no image"
+
+printf 'PASS: buildkit helper refuses an OCI layout with no image\n'
+
 spdx_header='# SPDX-License-Identifier: Apache-2.0'
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "expected the shebang of ${SCRIPT} to stay on line 1"
 [[ "$(sed -n 2p "${SCRIPT}")" == "${spdx_header}" ]] || fail "expected '${spdx_header}' on line 2 of ${SCRIPT}"

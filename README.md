@@ -152,7 +152,7 @@ docker run --rm galaxioteam/gatling-runtime:local test gatling:test -Dgatling.si
 `galaxioteam/galaxio-agent-runner`: the sandbox image of an agent call in the Galaxio SDLC. Ubuntu 24.04 pinned by digest, for `linux/amd64` and `linux/arm64`:
 
 - `git`, `gh`
-- Claude Code and Codex at the versions of the SDLC engine's lockfile, in `/usr/local/bin`, with Codex's code-mode host and `ripgrep`
+- Claude Code, Codex and agy at the versions the SDLC engine runs, in `/usr/local/bin`, with Codex's code-mode host and `ripgrep`
 - non-root user `65532`; no JDK, no build tool, no `WORKDIR`, `ENTRYPOINT` or `CMD`
 
 Build it on this machine (nothing is pushed), as `galaxioteam/galaxio-agent-runner:local` or the tag you give:
@@ -173,6 +173,44 @@ USER nonroot:nonroot
 ```
 
 Name the built image in the tenant's `tenant.yaml`, as `spec.sandbox.image`. Keep the tools above where they are and set no `WORKDIR`; the engine runs the sandbox as user `65532` and stops a call whose image lacks a tool or has another version of a CLI.
+
+### `galaxio-agent-builder.Dockerfile`
+
+`galaxioteam/galaxio-agent-builder`: the agent runner with the base toolchains of the Galaxio SDLC's repositories, for the same platforms, every tool in `/usr/local/bin`:
+
+| For | Tools |
+|---|---|
+| Java, Scala, Kotlin | Temurin JDK 25, sbt 1.13.1, Maven 3.9.16, Gradle 9.9.3 |
+| Go | Go 1.27.4, golangci-lint 2.15.0 |
+| TypeScript, JavaScript | Node.js 26.13.1 LTS (with npm), TypeScript 7.0.2, bun 1.4.5 |
+| Python | uv 0.13.10, Python 3.15.2 |
+| Shell | shellcheck 0.11.0, shfmt 3.14.1 |
+| Builds | `build-essential` (gcc, make), `curl`, `jq`, `unzip`, `zip`, `xz` |
+
+- each version is pinned and each archive checked by its publisher's checksum before it is opened (TypeScript through bun's registry integrity, Python through uv's); the build fails unless every tool runs at its version
+- `java` is a wrapper: in a sandbox of OpenShell it gives the JVM a copy of the JDK's trust store with the proxy's authority, `HOME` as its home and the IPv4 stack, through `JDK_JAVA_OPTIONS`, so that packages download and local servers, Gradle's daemon among them, start; elsewhere it runs the JDK as it is
+
+The sandbox opens no registry by itself: a tenant lists the ones its repositories use as `spec.sandbox.packages`, usually
+
+| For | Hosts |
+|---|---|
+| sbt | `repo1.maven.org` |
+| Maven, Gradle | `repo.maven.apache.org`; Gradle plugins and wrapper `plugins.gradle.org`, `plugins-artifacts.gradle.org`, `services.gradle.org` |
+| TypeScript, JavaScript | `registry.npmjs.org` |
+| Go | `proxy.golang.org`, `sum.golang.org` |
+| Python | `pypi.org`, `files.pythonhosted.org` |
+
+Build it on this machine (nothing is pushed), on the runner built there:
+
+```bash
+scripts/build-agent-runner.sh
+```
+
+```bash
+scripts/build-agent-builder.sh
+```
+
+A tenant names it as `spec.sandbox.image`. A repository that needs another JDK, or another tool, takes an image of its own on the runner.
 
 ## Production guidance
 

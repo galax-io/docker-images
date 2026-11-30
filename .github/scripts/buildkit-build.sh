@@ -41,6 +41,16 @@ image_names_csv="$(
 )"
 image_output="type=image,\"name=${image_names_csv}\",${OUTPUT_FLAGS}"
 
+# OCI_LAYOUT_DIR: write the image there as an OCI layout instead, for a later build of this job to stand on
+# (OCI_CONTEXT). Only a build that publishes nothing may.
+if [[ -n "${OCI_LAYOUT_DIR:-}" ]]; then
+  if [[ "${PUSH_IMAGE}" != "false" ]]; then
+    echo "OCI_LAYOUT_DIR needs PUSH_IMAGE=false" >&2
+    exit 1
+  fi
+  image_output="type=oci,dest=${OCI_LAYOUT_DIR},tar=false"
+fi
+
 buildctl_args=(
   --addr "${BUILDKIT_ADDR}"
   build
@@ -60,6 +70,19 @@ if [[ -n "${BUILD_ARGS:-}" ]]; then
   while IFS= read -r build_arg; do
     buildctl_args+=(--opt "build-arg:${build_arg}")
   done < <(non_empty_lines "${BUILD_ARGS}")
+fi
+
+# OCI_CONTEXT: lines `name=dir`; a `FROM name` of the Dockerfile is the one image of the OCI layout in `dir`.
+if [[ -n "${OCI_CONTEXT:-}" ]]; then
+  while IFS= read -r context_line; do
+    name="${context_line%%=*}"
+    layout="${context_line#*=}"
+    if ! digest="$(jq -er '.manifests[0].digest' "${layout}/index.json")"; then
+      echo "No image in the OCI layout ${layout} of ${name}" >&2
+      exit 1
+    fi
+    buildctl_args+=(--oci-layout "${name}=${layout}" --opt "context:${name}=oci-layout://${name}@${digest}")
+  done < <(non_empty_lines "${OCI_CONTEXT}")
 fi
 
 echo "Building ${IMAGE_NAME} from ${DOCKERFILE_PATH}"

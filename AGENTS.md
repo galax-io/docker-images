@@ -1,6 +1,6 @@
 # docker-images — Agent Guide
 
-Docker image CI/CD repo for Galaxio Gatling load testing. Published to Docker Hub `galaxioteam/`.
+Docker image CI/CD repo for Galaxio Gatling load testing and the SDLC's agent runner. Published to Docker Hub `galaxioteam/`.
 
 **Constitution:** the principles of this repository are in `.specify/memory/constitution.md`; where they conflict with this file, the constitution wins.
 
@@ -8,7 +8,7 @@ Use Docker skills: `docker-syntax-dockerfile`, `docker-syntax-buildkit`, `docker
 
 ## Image Hierarchy
 
-Every image `FROM` the previous. Never break this chain.
+Every Gatling image `FROM` the previous. Never break this chain.
 
 debian:bookworm-slim             (java.Dockerfile adds the JDK and a checksum-verified galaxio-cli release)
 └── galaxioteam/base-jdk         (java.Dockerfile)              × java 17, 21
@@ -17,7 +17,9 @@ debian:bookworm-slim             (java.Dockerfile adds the JDK and a checksum-ve
     └── gatling-gradle-builder→gatling-gradle-runtime→gatling-gradle-debug
 ```
 
-6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm-slim`; `galaxioteam/galaxio` is not a parent of any image here. Builders warm dependency caches (Coursier/.sbt, .m2, .gradle) so containers don't re-download at runtime.
+The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm-slim`; `galaxioteam/galaxio` is not a parent of any image here. Builders warm dependency caches (Coursier/.sbt, .m2, .gradle) so containers don't re-download at runtime.
+
+`galaxioteam/galaxio-agent-runner` (`galaxio-agent-runner.Dockerfile`) stands outside the chain (constitution, Principle VIII): the sandbox image of an agent call, built from a digest-pinned Ubuntu with `git`, `gh`, Claude Code and Codex, no Java. Its CLI versions and checksums live in that file alone and move with the orchestrator's lockfile. Build it here with `scripts/build-agent-runner.sh`.
 
 ## Conventions
 
@@ -28,7 +30,7 @@ debian:bookworm-slim             (java.Dockerfile adds the JDK and a checksum-ve
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
 - Version bumps: update Dockerfile `ARG` defaults + `env:` blocks in both `build.yml` and `pull-request-build.yml`
-- Builds go through `.github/scripts/buildkit-build.sh`, not `docker build`
+- CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`; a local build of the agent runner is `scripts/build-agent-runner.sh`
 
 ## DO / DON'T
 
@@ -55,6 +57,8 @@ debian:bookworm-slim             (java.Dockerfile adds the JDK and a checksum-ve
 prepare-release → build-jdk [17, 21] → build-chains [sbt, maven, gradle] × [17, 21]
                                          each chain: builder → runtime → debug
 ```
+
+The agent runner builds beside the chain, once per platform (amd64, arm64); a release joins the two under its version tags, a plain push publishes nothing.
 
 Triggers: push to main, `v*` tags, manual dispatch.
 

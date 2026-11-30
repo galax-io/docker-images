@@ -17,6 +17,8 @@ env:
   BUILDKIT_VERSION: v0.30.0
   # SHA-256 of buildkit-v<VERSION>.linux-amd64.tar.gz — update when bumping BUILDKIT_VERSION.
   BUILDKIT_CHECKSUM: "2da148c50540409988c837e62b72176e4a9ad7855548a2dd6ea1cd0c0d2d360d"
+  # SHA-256 of buildkit-v<VERSION>.linux-arm64.tar.gz, for the agent runner's arm64 build.
+  BUILDKIT_CHECKSUM_ARM64: "d0c9601e49f441dcc5c6493c884275a5470dcc9c188c96573c4dd503f2fde97d"
 
   BUILD_CONTEXT: .
   CACHE_REPOSITORY: galaxioteam/buildkit-cache
@@ -28,9 +30,62 @@ env:
   MAVEN_VERSION: 3.9.9
   GRADLE_VERSION: 8.10.2
 
-# PR builds push images with SHA tags (never overwrites latest/version tags).
+# PR builds push the Gatling images with SHA tags (never overwrites latest/version tags); the agent runner's build
+# pushes nothing.
 
 jobs:
+  # No Docker Hub login: the build proves the image (its Dockerfile's last step) and writes nothing to a registry.
+  build-agent-runner:
+    name: Build agent runner (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up BuildKit
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          checksum="${BUILDKIT_CHECKSUM}"
+          if [[ "${ARCH}" == arm64 ]]; then
+            checksum="${BUILDKIT_CHECKSUM_ARM64}"
+          fi
+          curl -fsSL \
+            "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" \
+            -o /tmp/buildkit.tgz
+          echo "${checksum}  /tmp/buildkit.tgz" | sha256sum -c -
+          tmp_dir="$(mktemp -d)"
+          tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
+          sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
+          sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
+          rm -rf "${tmp_dir}" /tmp/buildkit.tgz
+          buildctl --version
+
+      - name: Build the agent runner, publishing nothing
+        env:
+          IMAGE_NAME: galaxioteam/galaxio-agent-runner
+          IMAGE_TAGS: ${{ github.sha }}
+          DOCKERFILE_PATH: galaxio-agent-runner.Dockerfile
+          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
+          PUSH_IMAGE: 'false'
+          CACHE_EXPORT: 'false'
+          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
+        run: ./.github/scripts/buildkit-build.sh
+
   build-jdk:
     name: Build base-jdk ${{ matrix.java-version }}
     runs-on: ubuntu-24.04

@@ -1,7 +1,9 @@
 <!--
 Sync Impact Report
-- Version change: (template) -> 1.0.0
-- Bump: MAJOR, first ratified constitution of docker-images.
+- Version change: 1.0.0 -> 2.0.0
+- Bump: MAJOR, Principle I is redefined: the chain binds the Gatling images, and one image, the agent runner,
+  stands outside it (new Principle VIII; the maintainer's decision of 2026-11-30, BCKLG-1063). Principles II, III
+  and VI and "Public Contracts and Dependencies" name what differs for it.
 - Sections: Precedence; Core Principles (I. The image chain is the contract,
   II. Non-root UID 65532 in every image, III. Pinned and verified inputs, versions in one step,
   IV. Lean multi-stage builds through BuildKit, V. Warmed caches are the product,
@@ -36,7 +38,7 @@ This constitution may tighten the ecosystem principles and add its own; it never
 
 ### I. The image chain is the contract
 
-- Every image MUST be built `FROM` its parent in the chain `base-jdk` -> `gatling-<tool>-builder`
+- Every Gatling image MUST be built `FROM` its parent in the chain `base-jdk` -> `gatling-<tool>-builder`
   -> `gatling-<tool>-runtime` -> `gatling-<tool>-debug`, for `<tool>` in `sbt`, `maven`, `gradle`,
   as drawn in `AGENTS.md` ("Image Hierarchy"). The parent is chosen by the build arguments
   `BASE_VERSION`, `BUILDER_IMAGE`/`BUILDER_VERSION` and `RUNTIME_IMAGE`/`RUNTIME_VERSION`.
@@ -49,6 +51,7 @@ This constitution may tighten the ecosystem principles and add its own; it never
 - One Dockerfile per role: `java.Dockerfile`, `gatling-{sbt,maven,gradle}-builder.Dockerfile`,
   `gatling-runtime.Dockerfile` and `gatling-debug.Dockerfile`; runtime and debug stay parameterized
   over the builder, not copied per tool.
+- The one image outside the chain is the agent runner (Principle VIII).
 
 Rationale: downstream users and CI pull images by name and tag; each layer relies on what its parent
 installed (the JDK, `galaxio`, the build tool, the warmed caches).
@@ -56,7 +59,8 @@ installed (the JDK, `galaxio`, the build tool, the warmed caches).
 ### II. Non-root UID 65532 in every image
 
 - The final stage of every image MUST end with `USER nonroot:nonroot`, where `nonroot` is UID/GID
-  `65532`, created once in `java.Dockerfile`.
+  `65532`, created once in `java.Dockerfile`; the agent runner, outside the chain, creates it in its own
+  Dockerfile and is in no other group.
 - `COPY --link` MUST use the numeric `--chown=65532:65532`; a named user with `--link` MUST NOT be used.
 - A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage
   (as `gatling-debug.Dockerfile` does).
@@ -69,7 +73,8 @@ tells users to run with dropped capabilities and no privilege escalation.
 - Every binary fetched over the network during a build or a CI job MUST be checked against a SHA-256
   before use: `galaxio-cli` with `GALAXIO_CLI_CHECKSUM` and `sha256sum -c` (`java.Dockerfile`,
   `gatling-sbt-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` in both build workflows.
-  Bumping a version MUST bump its checksum in the same change.
+  Bumping a version MUST bump its checksum in the same change. The agent runner's package archives MAY be checked
+  against the SHA-512 their registry publishes and the orchestrator's lockfile pins.
 - Tool versions (`GATLING_VERSION`, `GATLING_SBT_VERSION`, `SBT_VERSION`, `PICATINNY_VERSION`,
   `GALAXIO_CLI_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`) MUST change together in the Dockerfile
   `ARG` defaults and the `env:` blocks of both `build.yml` and `pull-request-build.yml`; a version
@@ -117,7 +122,8 @@ Rationale: containers built from these images must not re-download dependencies 
   moving `<java>` tag, and MUST NOT add a new kind of tag or cache ref.
 - Version tags (`<java>-<X.Y.Z>`, `<java>-v<X.Y.Z>`) are produced only by the `prepare-release` job
   of `build.yml` (manual dispatch or a pushed `v*` tag). A plain push to `main`
-  MUST NOT cut a release.
+  MUST NOT cut a release. The agent runner's tags `<X.Y.Z>` and `v<X.Y.Z>` (and, per platform, `<X.Y.Z>-<arch>`)
+  come from the same release, and from nothing else.
 - The commit subject decides the bump (`feat` -> minor, `!:` or `BREAKING CHANGE` -> major, else
   patch). A change that renames or removes an image, a tag scheme, an environment variable, a
   path in `/home/nonroot`, or the runtime `ENTRYPOINT` MUST be marked breaking.
@@ -137,6 +143,21 @@ tags for every image.
 
 Rationale: these images are only checked by running them; a red chain is never released.
 
+### VIII. The agent runner stands outside the chain
+
+- `galaxioteam/galaxio-agent-runner` is the sandbox image of an agent call in the Galaxio SDLC. It is one file,
+  `galaxio-agent-runner.Dockerfile`, built `FROM` an Ubuntu base pinned by digest, not from the Gatling chain.
+- It holds `git`, `gh` and the harnesses' CLIs with the helpers their packages keep beside them, at the versions of
+  the orchestrator's lockfile; it MUST NOT hold a JDK or a build tool of anyone's repositories. Those versions and
+  their checksums live in its Dockerfile alone.
+- It MUST NOT set `WORKDIR`, `ENTRYPOINT` or `CMD`: the sandbox keeps its own workspace and gives its own command.
+- Its last step MUST prove its user, its tools and the CLIs' versions; a build that cannot fails.
+- CI builds it for `linux/amd64` and `linux/arm64` through `.github/scripts/buildkit-build.sh`; a pull request build
+  writes nothing to a registry. A local build is `scripts/build-agent-runner.sh`, which pushes nothing.
+
+Rationale: an agent call needs a small image with exactly the tools its engine expects; the engine runs it as UID
+`65532` and refuses an image whose tools differ.
+
 ## Public Contracts and Dependencies
 
 From `catalog-info.yaml` and the Dockerfiles:
@@ -154,6 +175,9 @@ From `catalog-info.yaml` and the Dockerfiles:
   the build tool environment variables (`SBT_OPTS`, `COURSIER_CACHE`, `MAVEN_CONFIG`,
   `GRADLE_USER_HOME`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON`) and the runtime `ENTRYPOINT
   ["/bin/bash", "-c"]`. These are public; changing them follows Principle VI.
+- **Offers** (agent runner): `claude`, `codex`, `codex-code-mode-host` and `rg` in `/usr/local/bin`, `git` and `gh`,
+  the user `nonroot` (`65532:65532`) and no `WORKDIR`, `ENTRYPOINT` or `CMD`; the SDLC engine and images built `FROM`
+  it rely on them. Changing them follows Principle VI.
 - `catalog-info.yaml` relations MUST be updated in the same change that adds or removes a
   dependency.
 
@@ -189,4 +213,4 @@ From `catalog-info.yaml` and the Dockerfiles:
 - Reviewers check every PR against this file; where `AGENTS.md` and this file disagree, this file
   wins and `AGENTS.md` is corrected.
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-10-20
+**Version**: 2.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-11-30

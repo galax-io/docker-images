@@ -80,6 +80,31 @@ printf 'PASS: buildkit helper multi-tag output\n'
 assert_file_contains "${args_file}" "push=false"
 
 printf 'PASS: buildkit helper respects PUSH_IMAGE=false\n'
+assert_file_contains "${args_file}" "--export-cache"
+
+: >"${log_file}"
+: >"${args_file}"
+
+(
+  cd "${REPO_ROOT}"
+  PATH="${mockbin}:/usr/bin:/bin" \
+    IMAGE_NAME='docker.io/example/app' \
+    IMAGE_TAGS='latest' \
+    DOCKERFILE_PATH='Dockerfile' \
+    CACHE_REF='docker.io/example/cache:app' \
+    BUILDKITD_BIN="${mockbin}/buildkitd" \
+    BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
+    PUSH_IMAGE='false' \
+    CACHE_EXPORT='false' \
+    bash "${SCRIPT}"
+)
+
+assert_file_contains "${args_file}" "type=registry,ref=docker.io/example/cache:app"
+if grep -F -- '--export-cache' "${args_file}" >/dev/null; then
+  fail "expected no cache export with CACHE_EXPORT=false"
+fi
+
+printf 'PASS: buildkit helper writes nothing to the registry with PUSH_IMAGE=false and CACHE_EXPORT=false\n'
 
 spdx_header='# SPDX-License-Identifier: Apache-2.0'
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "expected the shebang of ${SCRIPT} to stay on line 1"

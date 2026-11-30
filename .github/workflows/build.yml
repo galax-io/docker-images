@@ -12,6 +12,8 @@ env:
   BUILDKIT_VERSION: v0.30.0
   # SHA-256 of buildkit-v<VERSION>.linux-amd64.tar.gz — update when bumping BUILDKIT_VERSION.
   BUILDKIT_CHECKSUM: "2da148c50540409988c837e62b72176e4a9ad7855548a2dd6ea1cd0c0d2d360d"
+  # SHA-256 of buildkit-v<VERSION>.linux-arm64.tar.gz, for the agent runner's arm64 build.
+  BUILDKIT_CHECKSUM_ARM64: "d0c9601e49f441dcc5c6493c884275a5470dcc9c188c96573c4dd503f2fde97d"
 
   BUILD_CONTEXT: .
   CACHE_REPOSITORY: galaxioteam/buildkit-cache
@@ -518,6 +520,98 @@ jobs:
             "${IMAGE}" \
             bash -c "${cmd}"
 
+  # Each platform is built on a runner of its own; a release pushes both and the next job joins them. Without a
+  # release the build only proves the image and writes nothing to the registry.
+  build-agent-runner:
+    name: Build agent runner (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    needs: prepare-release
+    if: github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up BuildKit
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          checksum="${BUILDKIT_CHECKSUM}"
+          if [[ "${ARCH}" == arm64 ]]; then
+            checksum="${BUILDKIT_CHECKSUM_ARM64}"
+          fi
+          curl -fsSL \
+            "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" \
+            -o /tmp/buildkit.tgz
+          echo "${checksum}  /tmp/buildkit.tgz" | sha256sum -c -
+          tmp_dir="$(mktemp -d)"
+          tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
+          sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
+          sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
+          rm -rf "${tmp_dir}" /tmp/buildkit.tgz
+          buildctl --version
+
+      - name: Log in to Docker Hub
+        if: needs.prepare-release.outputs.release_tag != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build the agent runner, pushing it in a release
+        env:
+          IMAGE_NAME: galaxioteam/galaxio-agent-runner
+          IMAGE_TAGS: ${{ needs.prepare-release.outputs.release_version || github.sha }}-${{ matrix.arch }}
+          DOCKERFILE_PATH: galaxio-agent-runner.Dockerfile
+          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
+          PUSH_IMAGE: ${{ needs.prepare-release.outputs.release_tag != '' }}
+          CACHE_EXPORT: ${{ needs.prepare-release.outputs.release_tag != '' }}
+          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
+        run: ./.github/scripts/buildkit-build.sh
+
+  publish-agent-runner:
+    name: Publish the agent runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs:
+      - prepare-release
+      - build-agent-runner
+    if: needs.prepare-release.outputs.release_tag != ''
+    permissions:
+      contents: read
+    steps:
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Join the two platforms under the version tags
+        env:
+          IMAGE: galaxioteam/galaxio-agent-runner
+          VERSION: ${{ needs.prepare-release.outputs.release_version }}
+          TAG: ${{ needs.prepare-release.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            --tag "${IMAGE}:${VERSION}" \
+            --tag "${IMAGE}:${TAG}" \
+            "${IMAGE}:${VERSION}-amd64" \
+            "${IMAGE}:${VERSION}-arm64"
+
   changelog:
     name: Generate Changelog
     runs-on: ubuntu-24.04
@@ -552,6 +646,7 @@ jobs:
       - build-jdk
       - build-gatling-chain
       - integration-tests
+      - publish-agent-runner
       - changelog
     permissions:
       contents: write
@@ -577,5 +672,9 @@ jobs:
             | `galaxioteam/gatling-sbt-debug` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
             | `galaxioteam/gatling-maven-debug` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
             | `galaxioteam/gatling-gradle-debug` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
+
+            ## Agent runner
+
+            `galaxioteam/galaxio-agent-runner:${{ needs.prepare-release.outputs.release_version }}` (linux/amd64, linux/arm64)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

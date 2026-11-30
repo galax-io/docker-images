@@ -31,7 +31,7 @@ validate_managed_path() {
   path="$1"
 
   case "${path}" in
-    ""|/|.|..|-*)
+    "" | / | . | .. | -*)
       printf 'Refusing unsafe managed path: %s\n' "${path}" >&2
       exit 1
       ;;
@@ -109,11 +109,11 @@ prepare_local_registry() {
     --max-time "${GALAXIO_TEMPLATES_CURL_MAX_TIME_SECONDS}" \
     -o "${template_archive_tmp}" \
     "${archive_url}"
-  tar -xz -C "${GALAXIO_TEMPLATES_DIR}" --strip-components=1 < "${template_archive_tmp}"
+  tar -xz -C "${GALAXIO_TEMPLATES_DIR}" --strip-components=1 <"${template_archive_tmp}"
   rm -f "${template_archive_tmp}"
   template_archive_tmp=""
 
-  cat > "${GALAXIO_TEMPLATE_REGISTRY_DIR}/galaxio-registry.yaml" <<EOF
+  cat >"${GALAXIO_TEMPLATE_REGISTRY_DIR}/galaxio-registry.yaml" <<EOF
 apiVersion: galaxio.io/v1
 kind: TemplateRegistry
 packs:
@@ -134,7 +134,7 @@ if [ -e "${GALAXIO_WARMUP_VALUES_FILE}" ] || [ -L "${GALAXIO_WARMUP_VALUES_FILE}
 fi
 
 mkdir -p "${COURSIER_CACHE}" "${SBT_HOME}/boot"
-cat > "${effective_values_file}" <<EOF
+cat >"${effective_values_file}" <<EOF
 Name: warmup
 NameWord: warmup
 Package: org.galaxio.performance

@@ -33,7 +33,10 @@ for tag in "${tag_lines[@]}"; do
   image_refs+=("${IMAGE_NAME}:${tag}")
 done
 
-image_names_csv="$(IFS=,; echo "${image_refs[*]}")"
+image_names_csv="$(
+  IFS=,
+  echo "${image_refs[*]}"
+)"
 image_output="type=image,\"name=${image_names_csv}\",${OUTPUT_FLAGS}"
 
 buildctl_args=(

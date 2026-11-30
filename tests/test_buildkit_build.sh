@@ -24,7 +24,7 @@ log_file="${tmpdir}/commands.log"
 args_file="${tmpdir}/build.args"
 mkdir -p "${mockbin}"
 
-cat > "${mockbin}/buildctl" <<EOF
+cat >"${mockbin}/buildctl" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "\$*" >> "${log_file}"
@@ -35,7 +35,7 @@ printf '%s\n' "\$@" > "${args_file}"
 EOF
 chmod +x "${mockbin}/buildctl"
 
-cat > "${mockbin}/buildkitd" <<'EOF'
+cat >"${mockbin}/buildkitd" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 sleep 30
@@ -45,13 +45,13 @@ chmod +x "${mockbin}/buildkitd"
 (
   cd "${REPO_ROOT}"
   PATH="${mockbin}:/usr/bin:/bin" \
-  IMAGE_NAME='docker.io/example/app' \
-  IMAGE_TAGS=$'latest\n0.1.0\nv0.1.0' \
-  DOCKERFILE_PATH='Dockerfile' \
-  CACHE_REF='docker.io/example/cache:app' \
-  BUILDKITD_BIN="${mockbin}/buildkitd" \
-  BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
-  bash "${SCRIPT}"
+    IMAGE_NAME='docker.io/example/app' \
+    IMAGE_TAGS=$'latest\n0.1.0\nv0.1.0' \
+    DOCKERFILE_PATH='Dockerfile' \
+    CACHE_REF='docker.io/example/cache:app' \
+    BUILDKITD_BIN="${mockbin}/buildkitd" \
+    BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
+    bash "${SCRIPT}"
 )
 
 assert_file_contains "${log_file}" "--addr tcp://127.0.0.1:1234 debug workers"
@@ -61,20 +61,20 @@ assert_file_contains "${args_file}" "type=image,\"name=docker.io/example/app:lat
 
 printf 'PASS: buildkit helper multi-tag output\n'
 
-: > "${log_file}"
-: > "${args_file}"
+: >"${log_file}"
+: >"${args_file}"
 
 (
   cd "${REPO_ROOT}"
   PATH="${mockbin}:/usr/bin:/bin" \
-  IMAGE_NAME='docker.io/example/app' \
-  IMAGE_TAGS='latest' \
-  DOCKERFILE_PATH='Dockerfile' \
-  CACHE_REF='docker.io/example/cache:app' \
-  BUILDKITD_BIN="${mockbin}/buildkitd" \
-  BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
-  PUSH_IMAGE='false' \
-  bash "${SCRIPT}"
+    IMAGE_NAME='docker.io/example/app' \
+    IMAGE_TAGS='latest' \
+    DOCKERFILE_PATH='Dockerfile' \
+    CACHE_REF='docker.io/example/cache:app' \
+    BUILDKITD_BIN="${mockbin}/buildkitd" \
+    BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
+    PUSH_IMAGE='false' \
+    bash "${SCRIPT}"
 )
 
 assert_file_contains "${args_file}" "push=false"

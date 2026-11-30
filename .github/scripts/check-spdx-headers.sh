@@ -36,7 +36,7 @@ missing=0
 for dir in "$@"; do
   while IFS= read -r -d '' file; do
     total=$((total + 1))
-    if ! has_header < "${file}"; then
+    if ! has_header <"${file}"; then
       missing=$((missing + 1))
       echo "missing SPDX header: ${file}" >&2
     fi

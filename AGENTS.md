@@ -48,7 +48,7 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 2. **Pre-commit checks**: `shellcheck resources/*.sh`, `hadolint *.Dockerfile`
 3. **Commits**: squash semantically — each commit must be green (CI passes). No red commits on `main`
 4. **Merge strategy**: always **rebase + merge** (no merge commits)
-5. **PR CI** (`pull-request-build.yml`): build-only, `BASE_VERSION=latest`, no Hub push
+5. **PR CI** (`pull-request-build.yml`): builds base-jdk and the agent runner, no Hub push; the Gatling chain and its smoke tests run only when the workflow is started by hand, which pushes SHA tags
 6. **Release CI** (`build.yml`): push to main or `v*` tag → pushes version + latest tags
 
 ## CI DAG

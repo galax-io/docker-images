@@ -30,8 +30,9 @@ env:
   MAVEN_VERSION: 3.9.9
   GRADLE_VERSION: 8.10.2
 
-# PR builds push the Gatling images with SHA tags (never overwrites latest/version tags); the agent runner's build
-# pushes nothing.
+# A pull request writes nothing to Docker Hub, neither an image nor a cache: it builds base-jdk and the agent runner.
+# The Gatling chain takes each parent from the registry, so it and its smoke tests run only when this workflow is
+# started by hand, which pushes SHA tags (never latest or version tags). Until the CI rework of backlog#291.
 
 jobs:
   # No Docker Hub login: the build proves the image (its Dockerfile's last step) and writes nothing to a registry.
@@ -115,6 +116,7 @@ jobs:
           buildctl --version
 
       - name: Log in to Docker Hub
+        if: github.event_name == 'workflow_dispatch'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
@@ -147,8 +149,10 @@ jobs:
             echo "EOF"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Build and push image with BuildKit
+      - name: Build the image with BuildKit, pushing it when started by hand
         env:
+          PUSH_IMAGE: ${{ github.event_name == 'workflow_dispatch' }}
+          CACHE_EXPORT: ${{ github.event_name == 'workflow_dispatch' }}
           IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
           IMAGE_TAGS: ${{ steps.meta.outputs.image_tags }}
           DOCKERFILE_PATH: ${{ steps.meta.outputs.dockerfile_path }}
@@ -158,6 +162,7 @@ jobs:
         run: ./.github/scripts/buildkit-build.sh
 
   build-gatling-chain:
+    if: github.event_name == 'workflow_dispatch'
     name: Build gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -336,6 +341,7 @@ jobs:
         run: ./.github/scripts/buildkit-build.sh
 
   integration-tests:
+    if: github.event_name == 'workflow_dispatch'
     name: Smoke-test gatling-${{ matrix.tool }}-runtime (java ${{ matrix.java-version }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -35,10 +35,12 @@ count() {
 }
 
 checked=0
+built=''
 for job in $(jobs_of); do
   runs_on_a_pull_request "${job}" || continue
   block="$(block_of "${job}")"
   checked=$((checked + 1))
+  built+="${block}"$'\n'
 
   builds="$(count 'run: ./.github/scripts/buildkit-build.sh' "${block}")"
   for variable in PUSH_IMAGE CACHE_EXPORT; do
@@ -62,6 +64,11 @@ done
 
 [[ "${checked}" -gt 0 ]] || fail 'found no job that runs on a pull request'
 printf 'PASS: a pull request writes nothing to Docker Hub (%s jobs checked)\n' "${checked}"
+
+for image in galaxio-agent-runner galaxio-agent-builder; do
+  grep -qxF "          DOCKERFILE_PATH: ${image}.Dockerfile" <<<"${built}" || fail "expected a pull request to build ${image}"
+done
+printf 'PASS: a pull request builds the agent runner and the agent builder\n'
 
 grep -qxF '  workflow_dispatch:' "${WORKFLOW}" || fail 'expected the workflow to start by hand'
 printf 'PASS: the workflow still starts by hand, and then pushes\n'

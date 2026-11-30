@@ -19,7 +19,9 @@ debian:bookworm-slim             (java.Dockerfile adds the JDK and a checksum-ve
 
 The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm-slim`; `galaxioteam/galaxio` is not a parent of any image here. Builders warm dependency caches (Coursier/.sbt, .m2, .gradle) so containers don't re-download at runtime.
 
-`galaxioteam/galaxio-agent-runner` (`galaxio-agent-runner.Dockerfile`) stands outside the chain (constitution, Principle VIII): the sandbox image of an agent call, built from a digest-pinned Ubuntu with `git`, `gh`, Claude Code and Codex, no Java. Its CLI versions and checksums live in that file alone and move with the orchestrator's lockfile. Build it here with `scripts/build-agent-runner.sh`.
+`galaxioteam/galaxio-agent-runner` (`galaxio-agent-runner.Dockerfile`) stands outside the chain (constitution, Principle VIII): the sandbox image of an agent call, built from a digest-pinned Ubuntu with `git`, `gh`, Claude Code, Codex and agy, no Java. Its CLI versions and checksums live in that file alone and move with the versions the orchestrator runs. Build it here with `scripts/build-agent-runner.sh`.
+
+`galaxioteam/galaxio-agent-builder` (`galaxio-agent-builder.Dockerfile`) is the runner with the repositories' base toolchains (Java, Go, TypeScript, Python, shell; README lists them), each pinned and checksummed in that file, and a `java` that makes a sandbox's JVM trust the proxy, use `HOME` and listen on IPv4 (`resources/agent-java.sh`). Build it with `scripts/build-agent-builder.sh` after the runner. Principle VIII of the constitution does not allow a second image outside the chain yet: the amendment is the maintainer's to approve before this image merges, and the release workflow does not publish it.
 
 ## Conventions
 
@@ -30,7 +32,7 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
 - Version bumps: update Dockerfile `ARG` defaults + `env:` blocks in both `build.yml` and `pull-request-build.yml`
-- CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`; a local build of the agent runner is `scripts/build-agent-runner.sh`
+- CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`; local builds of the agent images are `scripts/build-agent-runner.sh` and `scripts/build-agent-builder.sh`
 
 ## DO / DON'T
 
@@ -48,7 +50,7 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 2. **Pre-commit checks**: `shellcheck resources/*.sh`, `hadolint *.Dockerfile`
 3. **Commits**: squash semantically — each commit must be green (CI passes). No red commits on `main`
 4. **Merge strategy**: always **rebase + merge** (no merge commits)
-5. **PR CI** (`pull-request-build.yml`): builds base-jdk and the agent runner, no Hub push; the Gatling chain and its smoke tests run only when the workflow is started by hand, which pushes SHA tags
+5. **PR CI** (`pull-request-build.yml`): builds base-jdk, the agent runner and the agent builder, no Hub push; the Gatling chain and its smoke tests run only when the workflow is started by hand, which pushes SHA tags
 6. **Release CI** (`build.yml`): push to main or `v*` tag → pushes version + latest tags
 
 ## CI DAG

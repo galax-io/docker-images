@@ -30,16 +30,17 @@ env:
   MAVEN_VERSION: 3.9.9
   GRADLE_VERSION: 8.10.2
 
-# A pull request writes nothing to Docker Hub, neither an image nor a cache: it builds base-jdk and the agent runner.
+# A pull request writes nothing to Docker Hub, neither an image nor a cache: it builds base-jdk, the agent runner and
+# the agent builder.
 # The Gatling chain takes each parent from the registry, so it and its smoke tests run only when this workflow is
 # started by hand, which pushes SHA tags (never latest or version tags). Until the CI rework of backlog#291.
 
 jobs:
-  # No Docker Hub login: the build proves the image (its Dockerfile's last step) and writes nothing to a registry.
+  # No Docker Hub login: each build proves its image (its Dockerfile's last step) and writes nothing to a registry.
   build-agent-runner:
-    name: Build agent runner (${{ matrix.arch }})
+    name: Build agent runner and builder (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -76,6 +77,7 @@ jobs:
           rm -rf "${tmp_dir}" /tmp/buildkit.tgz
           buildctl --version
 
+      # The runner goes to an OCI layout on this machine, which the builder is then built on.
       - name: Build the agent runner, publishing nothing
         env:
           IMAGE_NAME: galaxioteam/galaxio-agent-runner
@@ -84,6 +86,20 @@ jobs:
           CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: 'false'
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/agent-runner-oci
+          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
+        run: ./.github/scripts/buildkit-build.sh
+
+      - name: Build the agent builder on it, publishing nothing
+        env:
+          IMAGE_NAME: galaxioteam/galaxio-agent-builder
+          IMAGE_TAGS: ${{ github.sha }}
+          DOCKERFILE_PATH: galaxio-agent-builder.Dockerfile
+          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-builder-${{ matrix.arch }}
+          PUSH_IMAGE: 'false'
+          CACHE_EXPORT: 'false'
+          BUILD_ARGS: RUNNER_IMAGE=agent-runner
+          OCI_CONTEXT: agent-runner=${{ runner.temp }}/agent-runner-oci
           CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
         run: ./.github/scripts/buildkit-build.sh
 

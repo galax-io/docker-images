@@ -2,7 +2,7 @@
 # check=error=true
 # galaxio-agent-builder: galaxio-agent-runner with the base toolchains of the Galaxio SDLC's repositories (BCKLG-1063):
 # Java (a JDK, sbt, Maven, Gradle), Go with golangci-lint, TypeScript (Node.js, TypeScript, bun), Python through uv,
-# shellcheck, shfmt and a C toolchain. Each is pinned, and each archive is checked before it is opened. A tenant names it
+# ruff, shellcheck, shfmt and a C toolchain. Each is pinned, and each archive is checked before it is opened. A tenant names it
 # as the image of its calls' sandboxes (`spec.sandbox.image`), and its commands fetch their packages from the registries
 # the tenant opens (`spec.sandbox.packages`). It stands outside the Gatling chain.
 # It sets no WORKDIR, ENTRYPOINT or CMD: the sandbox keeps /sandbox as its workspace and gives its own command.
@@ -22,6 +22,7 @@ ARG TYPESCRIPT_VERSION=7.0.2
 ARG BUN_VERSION=1.4.5
 ARG UV_VERSION=0.13.10
 ARG PYTHON_VERSION=3.15.2
+ARG RUFF_VERSION=0.17.6
 ARG SHELLCHECK_VERSION=0.11.0
 ARG SHFMT_VERSION=3.14.1
 ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
@@ -178,6 +179,23 @@ UV_PYTHON_INSTALL_DIR=/opt/python UV_CACHE_DIR=/tmp/cache /out/uv python install
 ln -s "$(UV_PYTHON_INSTALL_DIR=/opt/python /out/uv python find --managed-python "${PYTHON_VERSION}")" /opt/python/python3
 EOF
 
+FROM fetch AS ruff
+ARG TARGETARCH
+ARG RUFF_VERSION
+ARG RUFF_X64_SHA256=94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
+ARG RUFF_ARM64_SHA256=d4eea36ee6228f6c6bbcf0aea4ebf66fe0e595eedc6cffe628d7b8ba3623390f
+RUN <<'EOF'
+set -euo pipefail
+case "${TARGETARCH}" in
+  amd64) triple=x86_64-unknown-linux-gnu checksum="${RUFF_X64_SHA256}" ;;
+  arm64) triple=aarch64-unknown-linux-gnu checksum="${RUFF_ARM64_SHA256}" ;;
+  *) echo "no ruff for ${TARGETARCH}" >&2; exit 1 ;;
+esac
+fetched "https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/ruff-${triple}.tar.gz" /tmp/ruff.tgz "${checksum}"
+tar -xzf /tmp/ruff.tgz -C /tmp
+install -D -m 0755 "/tmp/ruff-${triple}/ruff" /out/ruff
+EOF
+
 FROM fetch AS shell-tools
 ARG TARGETARCH
 ARG SHELLCHECK_VERSION
@@ -225,6 +243,7 @@ COPY --from=bun /out/bun /usr/local/bin/bun
 COPY --from=typescript /opt/typescript /opt/typescript
 COPY --from=uv /out/uv /out/uvx /usr/local/bin/
 COPY --from=python /opt/python /opt/python
+COPY --from=ruff /out/ruff /usr/local/bin/
 COPY --from=shell-tools /out/shellcheck /out/shfmt /usr/local/bin/
 # `java` is the wrapper that gives a sandbox's JVM the proxy's authority. No JAVA_HOME is set: the build tools take
 # `java` from PATH.
@@ -258,6 +277,7 @@ ARG TYPESCRIPT_VERSION
 ARG BUN_VERSION
 ARG UV_VERSION
 ARG PYTHON_VERSION
+ARG RUFF_VERSION
 ARG SHELLCHECK_VERSION
 ARG SHFMT_VERSION
 RUN <<'EOF'
@@ -286,6 +306,7 @@ bunx --version
 uvx --version
 test "$(python3 --version)" = "Python ${PYTHON_VERSION}"
 test "$(python --version)" = "Python ${PYTHON_VERSION}"
+test "$(ruff --version)" = "ruff ${RUFF_VERSION}"
 [[ "$(shellcheck --version)" == *"version: ${SHELLCHECK_VERSION}"* ]]
 test "$(shfmt --version)" = "v${SHFMT_VERSION}"
 printf 'int main(void) { return 0; }\n' >main.c

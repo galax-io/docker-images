@@ -183,7 +183,7 @@ Name the built image in the tenant's `tenant.yaml`, as `spec.sandbox.image`. Kee
 | Java, Scala, Kotlin | Temurin JDK 25, sbt 1.13.1, Maven 3.9.16, Gradle 9.9.3 |
 | Go | Go 1.27.4, golangci-lint 2.15.0 |
 | TypeScript, JavaScript | Node.js 26.13.1 LTS (with npm), TypeScript 7.0.2, bun 1.4.5 |
-| Python | uv 0.13.10, Python 3.15.2 |
+| Python | uv 0.13.10, Python 3.15.2, ruff 0.17.6 |
 | Shell | shellcheck 0.11.0, shfmt 3.14.1 |
 | Builds | `build-essential` (gcc, make), `curl`, `jq`, `unzip`, `zip`, `xz` |
 

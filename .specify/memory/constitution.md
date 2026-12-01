@@ -1,8 +1,9 @@
 <!--
 Sync Impact Report
 - Version change: 1.0.0 -> 2.0.0
-- Bump: MAJOR, Principle I is redefined: the chain binds the Gatling images, and one image, the agent runner,
-  stands outside it (new Principle VIII; the maintainer's decision of 2026-11-30, BCKLG-1063). Principles II, III
+- Bump: MAJOR, Principle I is redefined: the chain binds the Gatling images, and two images, the agent runner
+  and the agent builder built on it, stand outside it (new Principle VIII; the maintainer's decisions of
+  2026-11-30 and 2026-12-01, BCKLG-1063). Principles II, III
   and VI and "Public Contracts and Dependencies" name what differs for it.
 - Sections: Precedence; Core Principles (I. The image chain is the contract,
   II. Non-root UID 65532 in every image, III. Pinned and verified inputs, versions in one step,
@@ -51,7 +52,7 @@ This constitution may tighten the ecosystem principles and add its own; it never
 - One Dockerfile per role: `java.Dockerfile`, `gatling-{sbt,maven,gradle}-builder.Dockerfile`,
   `gatling-runtime.Dockerfile` and `gatling-debug.Dockerfile`; runtime and debug stay parameterized
   over the builder, not copied per tool.
-- The one image outside the chain is the agent runner (Principle VIII).
+- The images outside the chain are the agent runner and the agent builder (Principle VIII).
 
 Rationale: downstream users and CI pull images by name and tag; each layer relies on what its parent
 installed (the JDK, `galaxio`, the build tool, the warmed caches).
@@ -143,7 +144,7 @@ tags for every image.
 
 Rationale: these images are only checked by running them; a red chain is never released.
 
-### VIII. The agent runner stands outside the chain
+### VIII. The agent images stand outside the chain
 
 - `galaxioteam/galaxio-agent-runner` is the sandbox image of an agent call in the Galaxio SDLC. It is one file,
   `galaxio-agent-runner.Dockerfile`, built `FROM` an Ubuntu base pinned by digest, not from the Gatling chain.
@@ -154,6 +155,11 @@ Rationale: these images are only checked by running them; a red chain is never r
 - Its last step MUST prove its user, its tools and the CLIs' versions; a build that cannot fails.
 - CI builds it for `linux/amd64` and `linux/arm64` through `.github/scripts/buildkit-build.sh`; a pull request build
   writes nothing to a registry. A local build is `scripts/build-agent-runner.sh`, which pushes nothing.
+- `galaxioteam/galaxio-agent-builder` (`galaxio-agent-builder.Dockerfile`) is the runner with the base toolchains of
+  the organization's repositories, built `FROM` the runner. Each toolchain is pinned and checked by its publisher
+  before it is opened, and the last step MUST prove that each one runs. It MUST NOT set `WORKDIR`, `ENTRYPOINT` or
+  `CMD`. A pull request build writes nothing to a registry; a local build is `scripts/build-agent-builder.sh`, which
+  pushes nothing; the release does not publish it.
 
 Rationale: an agent call needs a small image with exactly the tools its engine expects; the engine runs it as UID
 `65532` and refuses an image whose tools differ.

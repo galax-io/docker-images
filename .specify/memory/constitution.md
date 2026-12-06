@@ -1,16 +1,9 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 -> 2.0.0
-- Bump: MAJOR, Principle I is redefined: the chain binds the Gatling images, and two images, the agent runner
-  and the agent builder built on it, stand outside it (new Principle VIII; the maintainer's decisions of
-  2026-11-30 and 2026-12-01, BCKLG-1063). Principles II, III
-  and VI and "Public Contracts and Dependencies" name what differs for it.
-- Sections: Precedence; Core Principles (I. The image chain is the contract,
-  II. Non-root UID 65532 in every image, III. Pinned and verified inputs, versions in one step,
-  IV. Lean multi-stage builds through BuildKit, V. Warmed caches are the product,
-  VI. Published tags are never overwritten, VII. Deterministic gates before merge);
-  Public Contracts and Dependencies; Security and Secrets;
-  Development Workflow and Quality Gates; Governance.
+- Version change: 2.0.0 -> 2.1.0
+- Bump: MINOR, Principle VII (`Deterministic gates before merge`) is expanded with `(NON-NEGOTIABLE)`,
+  canonical TDD discipline, and the documentation-only comments rule, backed by `.specify/memory/tdd-profile.md`.
+- Sections: Core Principles (VII. Deterministic gates before merge (NON-NEGOTIABLE)).
 - Templates checked: .specify/templates/plan-template.md (Constitution Check reads the principles
   below; no change needed), .specify/templates/spec-template.md, .specify/templates/tasks-template.md
   (no change needed; the kit is owned by spec-kit-galaxio-bootstrap and is not edited here).
@@ -132,7 +125,9 @@ Rationale: containers built from these images must not re-download dependencies 
 Rationale: users pin `galaxioteam/*:<java>-<version>`; the release text in `build.yml` lists those
 tags for every image.
 
-### VII. Deterministic gates before merge
+### VII. Deterministic gates before merge (NON-NEGOTIABLE)
+
+Every behavior change in repository scripts, workflows, or image builds is driven by a test or deterministic gate that failed first.
 
 - A change to a shell script MUST pass ShellCheck (`.github/workflows/shellcheck.yml`, severity
   warning) and keep `set -euo pipefail` (or `set -eu` for POSIX `sh`).
@@ -141,6 +136,19 @@ tags for every image.
   failing-then-passing case in `tests/test_buildkit_build.sh` or `tests/test_sbt_warmup.sh`.
 - Every runtime image MUST pass `tests/test_runtime_smoke.sh` and the `BasicSimulation` run against
   `tests/fixtures/<tool>` in CI before it ships.
+- A test MUST exist and be observed failing, for the right reason, before the code that makes it pass;
+  failure output is recorded in `specs/<feature>/tdd/cycle-log.md`.
+- Test tasks are not optional: `tasks.md` MUST place each behavior's test task before its implementation
+  task, and the implementation task MUST NOT start until the test is red.
+- Tests MUST NEVER be weakened, skipped, deleted, or filtered out to reach green. When a test and the
+  code disagree, `spec.md` decides which is wrong.
+- Every acceptance criterion in `spec.md` MUST have at least one acceptance test that exercises the real
+  entry point.
+- Refactoring happens only on a green suite, and MUST NOT change a test in the same commit as a behavior
+  change.
+- Test strength MUST be verified, not assumed: mutation testing on the changed files where a mutation
+  tool exists, and a deliberate-mutant spot check where it does not.
+- **Documentation-only comments:** Code comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation). Comments MUST NEVER be used to explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
 
 Rationale: these images are only checked by running them; a red chain is never released.
 
@@ -219,4 +227,4 @@ From `catalog-info.yaml` and the Dockerfiles:
 - Reviewers check every PR against this file; where `AGENTS.md` and this file disagree, this file
   wins and `AGENTS.md` is corrected.
 
-**Version**: 2.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-11-30
+**Version**: 2.1.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-06

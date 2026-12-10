@@ -113,7 +113,7 @@ When running any Gatling image with `--read-only` (Docker) or `readOnlyRootFiles
 
 | Scope | Path | Written by | Pre-warmed cache note |
 |---|---|---|---|
-| All Gatling images | `/tmp` | JVM (`hsperfdata_*`, `java.io.tmpdir`), native libraries, build temp files | Empty at startup; mount `tmpfs` or `emptyDir`. |
+| All Gatling images | `/tmp` | JVM (`hsperfdata_*`, `java.io.tmpdir`), native libraries, build temp files | Empty at startup. In Docker, `--tmpfs /tmp` defaults to `noexec`, which breaks extracted native libraries (Netty `netty_tcnative`, Jansi, Gradle native); use `--tmpfs /tmp:rw,exec`. Kubernetes `emptyDir` allows `exec` by default. |
 | sbt (`gatling-sbt-*`) | `<project>/target`, `<project>/project/target` | Compiled classes, Zinc incremental cache, Gatling reports (`target/gatling`) | Mount writable project volume or dedicated output volumes. |
 | sbt (`gatling-sbt-*`) | `/home/nonroot/.sbt`, `/home/nonroot/.cache/coursier/v1` | `sbt.boot.lock`, sbt global state, Coursier lock files and new artifact downloads | Contains pre-warmed caches; mounting an empty volume directly hides them. Seed an `emptyDir` from the image via an init container or redirect with `SBT_OPTS` / `COURSIER_CACHE`. |
 | Maven (`gatling-maven-*`) | `<project>/target` | Compiled classes, Gatling reports (`target/gatling`) | Mount writable project volume or dedicated output volume. |
@@ -209,8 +209,8 @@ To run without host bind mounts, derive an image from the matching runtime image
 
 ```dockerfile
 FROM galaxioteam/gatling-maven-runtime:21-0.3.31
-WORKDIR /project
-COPY --chown=65532:65532 . /project
+WORKDIR /home/nonroot/project
+COPY --chown=65532:65532 . /home/nonroot/project
 CMD ["mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation"]
 ```
 

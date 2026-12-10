@@ -30,15 +30,15 @@ This document is structured into three sections by reader need:
 | `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
 | `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
 | `galaxioteam/galaxio-agent-runner` | Sandbox base image for Galaxio SDLC agent calls (`git`, `gh`, Claude Code, Codex, `agy`). | `<version>`, `v<version>` (multi-arch index of `<version>-amd64`, `<version>-arm64`) | `linux/amd64`, `linux/arm64` |
-| `galaxioteam/galaxio-agent-builder` | Local build only (not published to Docker Hub by release CI). Agent runner plus Java, Go, TypeScript, Python, and shell toolchains. | Local tag (default `local`) | `linux/amd64`, `linux/arm64` |
+| `galaxioteam/galaxio-agent-builder` | Local build only (not published to Docker Hub). Agent runner plus Java, Go, TypeScript, Python, and shell toolchains. | Local tag (default `local`) | `linux/amd64`, `linux/arm64` |
 
 ### Tagging scheme
 
-| Trigger | Image group | Tags pushed | Mutability | Example |
+| Channel | Image group | Tags | Mutability | Example |
 |---|---|---|---|---|
-| Release (`v*` tag or manual release dispatch) | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.3.31`, `21-v0.3.31`, `17-0.3.31` |
-| Push to `main` | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>`, `<java>-<git-sha>` | `<java>` is mutable; `<java>-<git-sha>` is immutable | `21`, `21-a1b2c3d...` |
-| Release (`v*` tag or manual release dispatch) | `galaxio-agent-runner` | `<version>`, `v<version>` (plus per-arch `<version>-amd64`, `<version>-arm64`) | Immutable | `0.3.31`, `v0.3.31` |
+| Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.3.31`, `21-v0.3.31`, `17-0.3.31` |
+| `main` branch | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>`, `<java>-<git-sha>` | `<java>` is mutable; `<java>-<git-sha>` is immutable | `21`, `21-a1b2c3d...` |
+| Release | `galaxio-agent-runner` | `<version>`, `v<version>` (plus per-arch `<version>-amd64`, `<version>-arm64`) | Immutable | `0.4.0`, `v0.4.0` |
 
 - Supported `<java>` values for the Gatling image chain: `17`, `21`.
 - No `latest` tag is published for any image in this repository.
@@ -76,7 +76,7 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 | Image | Environment variables |
 |---|---|
-| `gatling-sbt-builder` | `HOME=/home/nonroot`, `SBT_HOME=/home/nonroot/.sbt`, `COURSIER_CACHE=/home/nonroot/.cache/coursier/v1`, `SCALA_HOME=/usr/share/scala`, `JAVA_OPTS_COMMON`, `SBT_OPTS` (sets `-Dsbt.rootdir=true -Dsbt.ci=true -Dsbt.boot.directory=/home/nonroot/.sbt/boot -Dsbt.global.base=/home/nonroot/.sbt -Dcoursier.cache=/home/nonroot/.cache/coursier/v1`), `GATLING_JAVA_OPTS` (`-XX:+HeapDumpOnOutOfMemoryError -XX:InitialRAMPercentage=50.0 -XX:MaxRAMPercentage=80.0 -XX:+UseG1GC`) |
+| `gatling-sbt-builder` | `HOME=/home/nonroot`, `SBT_HOME=/home/nonroot/.sbt`, `COURSIER_CACHE=/home/nonroot/.cache/coursier/v1`, `SCALA_HOME=/usr/share/scala`, `JAVA_OPTS_COMMON`, `SBT_OPTS` (`-Dconfig.override_with_env_vars=true -Dfile.encoding=UTF-8 -Dsbt.rootdir=true -Dsbt.ci=true -Dsbt.boot.directory=/home/nonroot/.sbt/boot -Dsbt.global.base=/home/nonroot/.sbt -Dcoursier.cache=/home/nonroot/.cache/coursier/v1`), `GATLING_JAVA_OPTS` (`-Dconfig.override_with_env_vars=true -Dfile.encoding=UTF-8 -XX:+HeapDumpOnOutOfMemoryError -XX:InitialRAMPercentage=50.0 -XX:MaxRAMPercentage=80.0 -XX:+UseG1GC`) |
 | `gatling-maven-builder` | `HOME=/home/nonroot`, `MAVEN_HOME=/usr/share/maven`, `MAVEN_CONFIG=/home/nonroot/.m2`, `MAVEN_OPTS="-Djava.awt.headless=true -Dfile.encoding=UTF-8"` |
 | `gatling-gradle-builder` | `HOME=/home/nonroot`, `GRADLE_HOME=/opt/gradle`, `GRADLE_USER_HOME=/home/nonroot/.gradle`, `GRADLE_OPTS="-Djava.awt.headless=true -Dfile.encoding=UTF-8"` |
 
@@ -129,22 +129,22 @@ Defined in `galaxio-agent-runner.Dockerfile`.
 
 - **Base image:** `nvcr.io/nvidia/base/ubuntu:24.04` (pinned by multi-arch digest)
 - **Architectures:** `linux/amd64`, `linux/arm64`
-- **Installed tools:** `git` (`1:2.43.0*`), `gh` (`2.45.0*`), `claude` (`2.1.326`), `codex` (`0.169.0`), `codex-code-mode-host`, `rg` (ripgrep), `agy` (`1.5.20`) in `/usr/local/bin` (CLIs verified by SHA-512 during build)
+- **Installed tools:** `git` (`1:2.43.0*`) and `gh` (`2.45.0*`) via apt; `claude` (`2.1.326`), `codex` (`0.169.0`), `codex-code-mode-host`, `rg` (ripgrep), and `agy` (`1.5.20`) in `/usr/local/bin` (CLIs verified by SHA-512 during build)
 - **User:** `nonroot:nonroot` (`65532:65532`), shell `/bin/bash`
 - **Excluded / unset:** no JDK, no build tools, no `WORKDIR`, no `ENTRYPOINT`, no `CMD`
 
 #### `galaxioteam/galaxio-agent-builder`
 
-Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; not published to Docker Hub by release CI).
+Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; not published to Docker Hub).
 
 - **Architectures:** `linux/amd64`, `linux/arm64`
 - **User:** `nonroot:nonroot` (`65532:65532`); no `WORKDIR`, no `ENTRYPOINT`, no `CMD`
-- **Installed toolchains (all symlinked or installed in `/usr/local/bin`):**
+- **Installed toolchains (language tools symlinked or installed in `/usr/local/bin`; base packages installed via apt):**
 
 | Ecosystem | Pinned tools |
 |---|---|
 | Java, Scala, Kotlin | Eclipse Temurin JDK `25` (`/usr/local/bin/java` wrapper), sbt `1.13.1`, Maven `3.9.16`, Gradle `9.9.3` |
-| Go | Go `1.27.4`, golangci-lint `2.15.0` |
+| Go | Go `1.27.4` (`go`, `gofmt`), golangci-lint `2.15.0` |
 | TypeScript, JavaScript | Node.js `26.13.1` (`node`, `npm`, `npx`), TypeScript `7.0.2` (`tsc`), bun `1.4.5` (`bun`, `bunx`) |
 | Python | uv `0.13.10` (`uv`, `uvx`), Python `3.15.2` (`python`, `python3`), ruff `0.17.6` |
 | Shell | shellcheck `0.11.0`, shfmt `3.14.1` |
@@ -371,7 +371,7 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
 
 1. Open the release page `https://github.com/galax-io/galaxio-cli/releases/tag/v<VERSION>`.
 2. Download `checksums.txt` and copy the SHA-256 hash for `galaxio_<VERSION>_linux_amd64.tar.gz`.
-3. Pass both `GALAXIO_CLI_VERSION` and `GALAXIO_CLI_CHECKSUM` to `java.Dockerfile` or `gatling-sbt-builder.Dockerfile` (a mismatch aborts the build at `sha256sum -c` before extraction):
+3. Pass both `GALAXIO_CLI_VERSION` and `GALAXIO_CLI_CHECKSUM` to `java.Dockerfile` (which supplies `/usr/local/bin/galaxio` to `base-jdk` and derived images) and `gatling-sbt-builder.Dockerfile` (which uses it during its warmup stage; a mismatch aborts the build at `sha256sum -c` before extraction):
 
    ```bash
    docker build \

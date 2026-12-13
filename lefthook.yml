@@ -1,4 +1,4 @@
-# Formats what a commit stages and stages it again. CI runs the same formatters as checks.
+# Formats what a commit stages, stages it again and lints it. CI runs the same formatters and linters as checks.
 # Run by .githooks/pre-commit; enable it with scripts/install-hooks.sh.
 pre-commit:
   # generated elsewhere and kept byte for byte
@@ -11,3 +11,9 @@ pre-commit:
       glob: "*.sh"
       run: shfmt -i 2 -ci -w {staged_files}
       stage_fixed: true
+    - name: shellcheck
+      glob: "*.sh"
+      run: shellcheck --severity=warning {staged_files}
+    - name: dockerfile
+      glob: "*.Dockerfile"
+      run: hadolint --failure-threshold error {staged_files}

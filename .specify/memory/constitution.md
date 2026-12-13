@@ -1,32 +1,4 @@
-<!--
-Sync Impact Report
-- Version change: 2.0.0 -> 2.1.0
-- Bump: MINOR, Principle VII (`Deterministic gates before merge`) is expanded with `(NON-NEGOTIABLE)`,
-  canonical TDD discipline, and the documentation-only comments rule, backed by `.specify/memory/tdd-profile.md`.
-- Sections: Core Principles (VII. Deterministic gates before merge (NON-NEGOTIABLE)).
-- Templates checked: .specify/templates/plan-template.md (Constitution Check reads the principles
-  below; no change needed), .specify/templates/spec-template.md, .specify/templates/tasks-template.md
-  (no change needed; the kit is owned by spec-kit-galaxio-bootstrap and is not edited here).
-- Known deviations, to be removed by backlog work, not by this document: pull request builds push
-  `<java>-<sha>` tags and `-pr` cache refs to Docker Hub (Principle VI; galax-io/galaxio-sdlc-backlog#291);
-  Dockerfile chain arguments default to `latest` (Principle III); `AGENTS.md` ("Image Hierarchy") names
-  `galaxioteam/galaxio` as the root of the chain, `java.Dockerfile` starts from `debian:bookworm-slim`
-  (Principle I).
-- Follow-up: none.
--->
-
 # docker-images Constitution
-
-## Precedence
-
-When two sources disagree, the higher one wins:
-
-1. The maintainer's direct instruction.
-2. The ecosystem constitution: `galax-io/galaxio-sdlc-backlog`, `.specify/memory/constitution.md`.
-3. This constitution.
-4. This repository's `AGENTS.md` (the working guide: commands, structure, conventions).
-
-This constitution may tighten the ecosystem principles and add its own; it never contradicts them.
 
 ## Core Principles
 
@@ -129,6 +101,12 @@ tags for every image.
 
 Every behavior change in repository scripts, workflows, or image builds is driven by a test or deterministic gate that failed first.
 
+- Every behavior change is driven by a test that failed first, run via the verified commands in `.specify/memory/tdd-profile.md`: a test exists and has been observed failing, for the right reason, before the code that makes it pass; failure output is recorded in `specs/<feature>/tdd/cycle-log.md`.
+- Test tasks are not optional: `tasks.md` places each behavior's test task before its implementation task, and the implementation task is not started until the test is red.
+- Tests are never weakened, skipped, deleted, or filtered out to reach green. When a test and the code disagree, `spec.md` decides which is wrong.
+- Every acceptance criterion in `spec.md` has at least one acceptance test that exercises the real entry point.
+- Refactoring happens only on a green suite while keeping behavior tests intact.
+- Test strength is verified, not assumed: mutation testing on the changed files where a mutation tool exists, and a deliberate-mutant spot check where it does not.
 - A change to a shell script MUST pass ShellCheck (`.github/workflows/shellcheck.yml`, severity
   warning) and keep `set -euo pipefail` (or `set -eu` for POSIX `sh`).
 - A change to a Dockerfile MUST pass `hadolint *.Dockerfile` before commit (`AGENTS.md`).
@@ -136,19 +114,8 @@ Every behavior change in repository scripts, workflows, or image builds is drive
   failing-then-passing case in `tests/test_buildkit_build.sh` or `tests/test_sbt_warmup.sh`.
 - Every runtime image MUST pass `tests/test_runtime_smoke.sh` and the `BasicSimulation` run against
   `tests/fixtures/<tool>` in CI before it ships.
-- A test MUST exist and be observed failing, for the right reason, before the code that makes it pass;
-  failure output is recorded in `specs/<feature>/tdd/cycle-log.md`.
-- Test tasks are not optional: `tasks.md` MUST place each behavior's test task before its implementation
-  task, and the implementation task MUST NOT start until the test is red.
-- Tests MUST NEVER be weakened, skipped, deleted, or filtered out to reach green. When a test and the
-  code disagree, `spec.md` decides which is wrong.
-- Every acceptance criterion in `spec.md` MUST have at least one acceptance test that exercises the real
-  entry point.
-- Refactoring happens only on a green suite, and MUST NOT change a test in the same commit as a behavior
-  change.
-- Test strength MUST be verified, not assumed: mutation testing on the changed files where a mutation
-  tool exists, and a deliberate-mutant spot check where it does not.
-- **Documentation-only comments:** Code comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation). Comments MUST NEVER be used to explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
+- Refactoring MUST NOT change a test in the same commit as a behavior change.
+- Comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation), and say why, not what. They MUST NEVER explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
 
 Rationale: these images are only checked by running them; a red chain is never released.
 
@@ -172,9 +139,7 @@ Rationale: these images are only checked by running them; a red chain is never r
 Rationale: an agent call needs a small image with exactly the tools its engine expects; the engine runs it as UID
 `65532` and refuses an image whose tools differ.
 
-## Public Contracts and Dependencies
-
-From `catalog-info.yaml` and the Dockerfiles:
+### IX. Public contracts and dependencies
 
 - **Uses `galaxio-cli`** (API): the `galaxio` binary is installed from the `galax-io/galaxio-cli`
   release tarball `galaxio_<version>_linux_amd64.tar.gz`; the images rely on `galaxio version`,
@@ -183,8 +148,6 @@ From `catalog-info.yaml` and the Dockerfiles:
 - **Uses `galaxio-template-registry`** (template): the sbt warmup renders `gatling/scala-sbt`, fetched
   from `galax-io/templates-gatling` with the values in `resources/sbt-warmup.sh`. Template values the
   warmup passes MUST stay valid for the ref it pins.
-- **Uses `spec-kit-galaxio-bootstrap`** (process): the Spec Kit kit and the gate files arrive through
-  `copier update` and are not edited here (see below).
 - **Offers**: the images under `galaxioteam/` on Docker Hub, their tags, `HOME=/home/nonroot`,
   the build tool environment variables (`SBT_OPTS`, `COURSIER_CACHE`, `MAVEN_CONFIG`,
   `GRADLE_USER_HOME`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON`) and the runtime `ENTRYPOINT
@@ -195,36 +158,29 @@ From `catalog-info.yaml` and the Dockerfiles:
 - `catalog-info.yaml` relations MUST be updated in the same change that adds or removes a
   dependency.
 
-## Security and Secrets
+Rationale: what the images take from other repositories and what users and the engine take from the
+images break silently when one side changes alone.
+
+### X. Secrets and least privilege
 
 - Docker Hub credentials exist only as the repository secrets `DOCKER_USERNAME` and
   `DOCKER_PASSWORD`; no credential, token or registry password is committed or baked into an image
   layer.
-- The backlog token `BACKLOG_READ_TOKEN` is used only in `.github/workflows/linkage.yml`, a workflow
-  that runs no build code; it MUST NOT be passed to a build workflow.
 - Every job MUST declare minimal `permissions:`; only `prepare-release` (the release tag) and
   `github-release` (the GitHub Release) in `build.yml` write `contents`.
 
-## Development Workflow and Quality Gates
-
-- Work enters through the backlog: every PR carries a milestone and
-  `Part of galax-io/galaxio-sdlc-backlog#<feature>`, enforced by `scripts/check-linkage.sh --pr`.
-- The Spec Kit kit (`.claude/skills/speckit-*`, `.agents/skills/speckit-*`, `.specify/` except
-  `memory/`) MUST match `.specify/speckit-kit.sha256`, enforced by `scripts/check-speckit.sh`.
-- Branch from `main`, one concern per PR, rebase merge only, every commit green; no force-push to
-  `main`.
-- A plan's Constitution Check answers, for each principle above, whether the change touches it and
-  how it stays within it.
+Rationale: a secret in a published layer or a wider token in a job reaches everyone who can read the
+image or change the workflow.
 
 ## Governance
 
-- This constitution is amended only by a pull request to this repository with the maintainer's
-  explicit approval. Each amendment updates the Sync Impact Report at the top of this file.
-- Versioning: MAJOR for removing or redefining a principle, MINOR for adding a principle or section,
-  PATCH for wording that changes no rule.
+- This constitution supersedes every other practice document in the repository; `AGENTS.md`
+  MUST agree with it, and where the two conflict this document wins.
+- It is changed by a pull request that the maintainer merges.
+- Versioning: MAJOR — a principle is removed or redefined incompatibly; MINOR — a principle is
+  added or materially expanded; PATCH — wording with no change of meaning.
+- A plan's Constitution Check names only the principles the change touches.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
-- Reviewers check every PR against this file; where `AGENTS.md` and this file disagree, this file
-  wins and `AGENTS.md` is corrected.
 
-**Version**: 2.1.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-06
+**Version**: 3.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-13

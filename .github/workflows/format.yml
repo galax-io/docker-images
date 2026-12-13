@@ -31,3 +31,26 @@ jobs:
         run: |
           git ls-files -z '*.sh' ':!.specify' ':!.claude/skills' ':!.agents/skills' |
             xargs -0r "$(go env GOPATH)/bin/shfmt" -i 2 -ci -d
+
+  dockerfile-lint:
+    name: Dockerfile lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hadolint (pinned)
+        env:
+          HADOLINT_VERSION: v2.16.1
+          # SHA-256 of hadolint-linux-x86_64 of that release — update when bumping HADOLINT_VERSION.
+          HADOLINT_CHECKSUM: a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64" -o /tmp/hadolint
+          echo "${HADOLINT_CHECKSUM}  /tmp/hadolint" | sha256sum -c -
+          sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
+
+      - name: Check Dockerfiles
+        run: hadolint --failure-threshold error ./*.Dockerfile

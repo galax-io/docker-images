@@ -30,7 +30,7 @@ A change is done when the tests above pass and the jobs of `lefthook.yml`, the f
 
 ## Architecture
 
-`build.yml`, on a push to `main`, a `v*` tag or a manual dispatch:
+`build.yml`, on a push to `main` or a `v*` tag:
 
 ```
 prepare-release → build-jdk [17, 21] → build-chains [sbt, maven, gradle] × [17, 21]
@@ -63,7 +63,7 @@ The test rules are the constitution's Principle VII; this is how each layer runs
 
 ## Release
 
-The maintainer releases from `galax-io/galaxio-sdlc-backlog`. This repository has no `release-build.yml`, so `scripts/release-build.sh <milestone>` gives it no version; `scripts/release.sh docker-images [vX.Y.Z]` tags it, and the pushed tag starts `build.yml`. A manual dispatch of `build.yml` releases too: it computes the version from the commit subjects since the last tag and tags it.
+The maintainer releases from `galax-io/galaxio-sdlc-backlog`. This repository has no `release-build.yml`, so `scripts/release-build.sh <milestone>` gives it no version; `scripts/release.sh docker-images [vX.Y.Z]` tags it, and the pushed tag starts `build.yml`.
 
 What a release publishes: the images and tags under `galaxioteam/` on Docker Hub (not the agent builder) and a GitHub Release; its notes come from `mikepenz/release-changelog-builder-action` (`.github/changelog/release-changelog-builder.json`). A push to `main` cuts no release, but moves the `<java>` tags of the Gatling images.
 

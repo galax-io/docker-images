@@ -86,12 +86,11 @@ Rationale: containers built from these images must not re-download dependencies 
   refs; that is a deviation, tracked by galax-io/galaxio-sdlc-backlog#291 together with the rework of
   the CI. Until it is removed, a pull request build MUST NOT push or overwrite a version tag or the
   moving `<java>` tag, and MUST NOT add a new kind of tag or cache ref.
-- Version tags (`<java>-<X.Y.Z>`, `<java>-v<X.Y.Z>`) are produced only by the `prepare-release` job
-  of `build.yml` (manual dispatch or a pushed `v*` tag). A plain push to `main`
-  MUST NOT cut a release. The agent runner's tags `<X.Y.Z>` and `v<X.Y.Z>` (and, per platform, `<X.Y.Z>-<arch>`)
+- Version tags (`<java>-<X.Y.Z>`, `<java>-v<X.Y.Z>`) are produced only by `build.yml` on a pushed `v*` tag,
+  whose version `scripts/release.sh` of the backlog chooses; `build.yml` computes no version, creates
+  no tag and has no manual dispatch. A plain push to `main` MUST NOT cut a release. The agent runner's tags `<X.Y.Z>` and `v<X.Y.Z>` (and, per platform, `<X.Y.Z>-<arch>`)
   come from the same release, and from nothing else.
-- The commit subject decides the bump (`feat` -> minor, `!:` or `BREAKING CHANGE` -> major, else
-  patch). A change that renames or removes an image, a tag scheme, an environment variable, a
+- A change that renames or removes an image, a tag scheme, an environment variable, a
   path in `/home/nonroot`, or the runtime `ENTRYPOINT` MUST be marked breaking.
 
 Rationale: users pin `galaxioteam/*:<java>-<version>`; the release text in `build.yml` lists those
@@ -166,8 +165,8 @@ images break silently when one side changes alone.
 - Docker Hub credentials exist only as the repository secrets `DOCKER_USERNAME` and
   `DOCKER_PASSWORD`; no credential, token or registry password is committed or baked into an image
   layer.
-- Every job MUST declare minimal `permissions:`; only `prepare-release` (the release tag) and
-  `github-release` (the GitHub Release) in `build.yml` write `contents`.
+- Every job MUST declare minimal `permissions:`; only `github-release` (the GitHub Release) in
+  `build.yml` writes `contents`.
 
 Rationale: a secret in a published layer or a wider token in a job reaches everyone who can read the
 image or change the workflow.
@@ -183,4 +182,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 3.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-13
+**Version**: 4.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-15

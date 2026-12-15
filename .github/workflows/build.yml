@@ -6,7 +6,6 @@ on:
       - main
     tags:
       - 'v*'
-  workflow_dispatch:
 
 env:
   BUILDKIT_VERSION: v0.30.0
@@ -31,8 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      actions: write
-      contents: write
+      contents: read
     outputs:
       last_tag: ${{ steps.bump.outputs.last_tag }}
       release_tag: ${{ steps.bump.outputs.tag }}
@@ -43,110 +41,23 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Compute next version and create git tag
+      - name: Read the release tag
         id: bump
-        # Only cut a release on an explicit trigger (workflow_dispatch)
-        # or when a human already pushed a real `v*` tag. A plain push to
-        # main must NOT auto-tag: the tag this step pushes uses GITHUB_TOKEN, and
-        # GitHub's loop-prevention never starts a new workflow run for a ref pushed
-        # with GITHUB_TOKEN — so a tag created on every push was never actually
-        # triggering the changelog/image/GitHub-Release steps below. Those now key
-        # off this job's `release_tag` output instead of `github.ref`, so a release
-        # triggered here completes in this same run without depending on a second,
-        # never-happening run. See issue #128.
-        if: >-
-          github.event_name == 'workflow_dispatch' ||
-          startsWith(github.ref, 'refs/tags/')
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Only a pushed `v*` tag releases; its name is the version. The version is chosen
+        # by scripts/release.sh of galaxio-sdlc-backlog, never here.
+        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
           set -euo pipefail
 
           git fetch --tags --force --prune
 
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            CURRENT_TAG="${GITHUB_REF_NAME}"
-            LAST_TAG="$(git tag --sort=-version:refname --list 'v*' | grep -Fxv "${CURRENT_TAG}" | head -n 1 || true)"
+          CURRENT_TAG="${GITHUB_REF_NAME}"
+          LAST_TAG="$(git tag --sort=-version:refname --list 'v*' | grep -Fxv "${CURRENT_TAG}" | head -n 1 || true)"
 
-            echo "last_tag=${LAST_TAG}" >> "${GITHUB_OUTPUT}"
-            echo "tag=${CURRENT_TAG}" >> "${GITHUB_OUTPUT}"
-            echo "version=${CURRENT_TAG#v}" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          LAST_TAG="$(git describe --tags --abbrev=0 --match 'v*' --first-parent 2>/dev/null || true)"
           echo "last_tag=${LAST_TAG}" >> "${GITHUB_OUTPUT}"
-
-          RANGE="${LAST_TAG:+${LAST_TAG}..HEAD}"
-          COMMITS="$(git log --pretty=format:%s ${RANGE})"
-          BUMP="patch"
-
-          if printf '%s\n' "${COMMITS}" | grep -Eiq 'BREAKING CHANGE|!:'; then
-            BUMP="major"
-          elif printf '%s\n' "${COMMITS}" | grep -Eiq '^feat(\(.+\))?:'; then
-            BUMP="minor"
-          fi
-
-          if [[ -z "${LAST_TAG}" ]]; then
-            MAJOR=0
-            MINOR=0
-            PATCH=0
-          else
-            IFS='.' read -r MAJOR MINOR PATCH <<< "${LAST_TAG#v}"
-          fi
-
-          case "${BUMP}" in
-            major)
-              MAJOR=$((MAJOR + 1))
-              MINOR=0
-              PATCH=0
-              ;;
-            minor)
-              MINOR=$((MINOR + 1))
-              PATCH=0
-              ;;
-            patch)
-              PATCH=$((PATCH + 1))
-              ;;
-          esac
-
-          NEXT_TAG="v${MAJOR}.${MINOR}.${PATCH}"
-
-          if git rev-parse -q --verify "refs/tags/${NEXT_TAG}" >/dev/null; then
-            TAG_COMMIT="$(git rev-list -n 1 "${NEXT_TAG}")"
-            HEAD_COMMIT="$(git rev-parse HEAD)"
-
-            if [[ "${TAG_COMMIT}" == "${HEAD_COMMIT}" ]]; then
-              :
-            else
-              while git rev-parse -q --verify "refs/tags/${NEXT_TAG}" >/dev/null; do
-                IFS='.' read -r MAJOR MINOR PATCH <<< "${NEXT_TAG#v}"
-                PATCH=$((PATCH + 1))
-                NEXT_TAG="v${MAJOR}.${MINOR}.${PATCH}"
-              done
-            fi
-          fi
-
-          VERSION="${NEXT_TAG#v}"
-
-          echo "tag=${NEXT_TAG}" >> "${GITHUB_OUTPUT}"
-          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
-
-          if ! git rev-parse -q --verify "refs/tags/${NEXT_TAG}" >/dev/null; then
-            git tag -a "${NEXT_TAG}" -m "Release ${NEXT_TAG}"
-            git push origin "${NEXT_TAG}"
-            # This push uses GITHUB_TOKEN, so it will NOT trigger a new workflow run
-            # (GitHub Actions loop-prevention). The jobs below that finish the release
-            # (build-jdk/build-gatling-chain version tags, changelog, github-release)
-            # key off this job's `release_tag` output rather than
-            # `github.ref`, so they complete within this same run instead of waiting
-            # for a second run that would never start.
-          fi
+          echo "tag=${CURRENT_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${CURRENT_TAG#v}" >> "${GITHUB_OUTPUT}"
 
   build-jdk:
     name: Build base-jdk ${{ matrix.java-version }}
@@ -196,11 +107,7 @@ jobs:
           dockerfile_path="java.Dockerfile"
           cache_ref="${CACHE_REPOSITORY}:base-jdk-${{ matrix.java-version }}"
 
-          # A release happened in this run (workflow_dispatch tag, or a
-          # human-pushed v* tag) whenever prepare-release produced a release_tag —
-          # checking that instead of GITHUB_REF because an auto-created release tag
-          # is tagged and pushed from *this* run but GITHUB_REF stays refs/heads/main
-          # throughout it (see prepare-release's "Compute next version" step).
+          # A pushed v* tag is a release: prepare-release then has a release_tag.
           if [[ -n "${release_tag}" ]]; then
             image_tags="${{ matrix.java-version }}-${release_version}"$'\n'"${{ matrix.java-version }}-${release_tag}"
             base_version="${release_version}"
@@ -290,8 +197,6 @@ jobs:
           dockerfile_path="gatling-${tool}-builder.Dockerfile"
           cache_ref="${CACHE_REPOSITORY}:gatling-${tool}-builder-${java_version}"
 
-          # See build-jdk's "Prepare build metadata" step for why this checks
-          # release_tag rather than GITHUB_REF.
           if [[ -n "${release_tag}" ]]; then
             image_tags="${java_version}-${release_version}"$'\n'"${java_version}-${release_tag}"
             base_version="${release_version}"
@@ -350,8 +255,6 @@ jobs:
           dockerfile_path="gatling-runtime.Dockerfile"
           cache_ref="${CACHE_REPOSITORY}:gatling-${tool}-runtime-${java_version}"
 
-          # See build-jdk's "Prepare build metadata" step for why this checks
-          # release_tag rather than GITHUB_REF.
           if [[ -n "${release_tag}" ]]; then
             builder_version="${java_version}-${release_version}"
             image_tags="${java_version}-${release_version}"$'\n'"${java_version}-${release_tag}"
@@ -407,8 +310,6 @@ jobs:
           dockerfile_path="gatling-debug.Dockerfile"
           cache_ref="${CACHE_REPOSITORY}:gatling-${tool}-debug-${java_version}"
 
-          # See build-jdk's "Prepare build metadata" step for why this checks
-          # release_tag rather than GITHUB_REF.
           if [[ -n "${release_tag}" ]]; then
             runtime_version="${java_version}-${release_version}"
             image_tags="${java_version}-${release_version}"$'\n'"${java_version}-${release_tag}"
@@ -477,8 +378,6 @@ jobs:
           release_version="${{ needs.prepare-release.outputs.release_version }}"
           release_tag="${{ needs.prepare-release.outputs.release_tag }}"
 
-          # See build-jdk's "Prepare build metadata" step for why this checks
-          # release_tag rather than GITHUB_REF.
           if [[ -n "${release_tag}" ]]; then
             tag="${java_version}-${release_version}"
           else
@@ -617,8 +516,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: prepare-release
-    # Runs whenever prepare-release actually cut a release this run — see that
-    # job's "Compute next version" step for why this can't be a github.ref check.
     if: needs.prepare-release.outputs.release_tag != ''
     permissions:
       contents: read

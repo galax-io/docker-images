@@ -148,6 +148,7 @@ Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; n
 | TypeScript, JavaScript | Node.js `26.13.1` (`node`, `npm`, `npx`), TypeScript `7.0.2` (`tsc`), bun `1.4.5` (`bun`, `bunx`) |
 | Python | uv `0.13.10` (`uv`, `uvx`), Python `3.15.2` (`python`, `python3`), ruff `0.17.6` |
 | Shell | shellcheck `0.11.0`, shfmt `3.14.1` |
+| Infrastructure | OpenTofu `1.13.1` (`tofu`) |
 | Builds and utilities | `build-essential` (`gcc`, `make`), `curl`, `jq`, `unzip`, `zip`, `xz-utils` (`xz`) |
 
 - **Package registry hosts (`spec.sandbox.packages` in `tenant.yaml`):**
@@ -159,6 +160,7 @@ Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; n
 | TypeScript, JavaScript | `registry.npmjs.org` |
 | Go | `proxy.golang.org`, `sum.golang.org` |
 | Python | `pypi.org`, `files.pythonhosted.org` |
+| OpenTofu | `registry.opentofu.org`; a provider released on GitHub (`hcloud`): `github.com`, `release-assets.githubusercontent.com` |
 
 ---
 

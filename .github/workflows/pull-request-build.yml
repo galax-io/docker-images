@@ -38,7 +38,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      images: ${{ steps.filter.outputs.images }}
+      agent_runner: ${{ steps.filter.outputs.agent_runner }}
+      jdk: ${{ steps.filter.outputs.jdk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +55,8 @@ jobs:
           PUSH_AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
-          images="false"
+          agent_runner="false"
+          jdk="false"
 
           has_changes() {
             local rc=0
@@ -70,7 +72,8 @@ jobs:
           }
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" || ( "$EVENT_NAME" == "pull_request" && "$BASE_REF" == release/* ) ]]; then
-            images="true"
+            agent_runner="true"
+            jdk="true"
           else
             fail_open="false"
             if [[ "$EVENT_NAME" == "pull_request" ]]; then
@@ -91,22 +94,27 @@ jobs:
             fi
 
             if [[ "$fail_open" == "true" ]]; then
-              images="true"
+              agent_runner="true"
+              jdk="true"
             else
-              if has_changes ':(top,glob)*.Dockerfile' .dockerignore resources/ scripts/ tests/ .github/scripts/ .github/workflows/pull-request-build.yml .github/actions/; then
-                images="true"
+              if has_changes galaxio-agent-runner.Dockerfile galaxio-agent-builder.Dockerfile resources/agent-java.sh .dockerignore .github/scripts/buildkit-build.sh .github/workflows/pull-request-build.yml; then
+                agent_runner="true"
+              fi
+              if has_changes java.Dockerfile .dockerignore .github/scripts/buildkit-build.sh .github/workflows/pull-request-build.yml; then
+                jdk="true"
               fi
             fi
           fi
 
-          echo "images=${images}" >> "$GITHUB_OUTPUT"
-          echo "Scope: images=${images}"
+          echo "agent_runner=${agent_runner}" >> "$GITHUB_OUTPUT"
+          echo "jdk=${jdk}" >> "$GITHUB_OUTPUT"
+          echo "Scope: agent_runner=${agent_runner} jdk=${jdk}"
 
   # No Docker Hub login: each build proves its image (its Dockerfile's last step) and writes nothing to a registry.
   build-agent-runner:
     name: Build agent runner and builder (${{ matrix.arch }})
     needs: [changes]
-    if: needs.changes.outputs.images == 'true'
+    if: needs.changes.outputs.agent_runner == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
@@ -174,7 +182,7 @@ jobs:
   build-jdk:
     name: Build base-jdk ${{ matrix.java-version }}
     needs: [changes]
-    if: needs.changes.outputs.images == 'true'
+    if: needs.changes.outputs.jdk == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:

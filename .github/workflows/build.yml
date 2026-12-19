@@ -25,6 +25,81 @@ env:
   GRADLE_VERSION: 8.10.2
 
 jobs:
+  changes:
+    name: Detect Changed Scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      jdk: ${{ steps.filter.outputs.jdk }}
+      gatling_chain: ${{ steps.filter.outputs.gatling_chain }}
+      agent_runner: ${{ steps.filter.outputs.agent_runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          jdk="false"
+          gatling_chain="false"
+          agent_runner="false"
+
+          has_changes() {
+            local rc=0
+            git diff --quiet --no-renames "$BASE" "$HEAD" -- "$@" || rc=$?
+            case "$rc" in
+              0) return 1 ;;
+              1) return 0 ;;
+              *)
+                echo "::warning::git diff exited $rc for ($*); failing open" >&2
+                return 0
+                ;;
+            esac
+          }
+
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            jdk="true"
+            gatling_chain="true"
+            agent_runner="true"
+          else
+            BASE="$PUSH_BEFORE"
+            HEAD="$PUSH_AFTER"
+            if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]] \
+              || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null \
+              || ! git cat-file -e "${HEAD}^{commit}" 2>/dev/null; then
+              jdk="true"
+              gatling_chain="true"
+              agent_runner="true"
+            else
+              if has_changes java.Dockerfile .dockerignore .github/scripts/buildkit-build.sh .github/workflows/build.yml; then
+                jdk="true"
+                gatling_chain="true"
+              fi
+              if has_changes gatling-debug.Dockerfile gatling-gradle-builder.Dockerfile gatling-maven-builder.Dockerfile gatling-runtime.Dockerfile gatling-sbt-builder.Dockerfile resources/.sbtopts resources/sbt-warmup.sh; then
+                # build-gatling-chain passes BASE_VERSION=github.sha, so base-jdk:<java>-<sha> must exist too.
+                jdk="true"
+                gatling_chain="true"
+              fi
+              if has_changes galaxio-agent-runner.Dockerfile galaxio-agent-builder.Dockerfile resources/agent-java.sh .dockerignore .github/scripts/buildkit-build.sh .github/workflows/build.yml; then
+                agent_runner="true"
+              fi
+            fi
+          fi
+
+          echo "jdk=${jdk}" >> "$GITHUB_OUTPUT"
+          echo "gatling_chain=${gatling_chain}" >> "$GITHUB_OUTPUT"
+          echo "agent_runner=${agent_runner}" >> "$GITHUB_OUTPUT"
+          echo "Scope: jdk=${jdk} gatling_chain=${gatling_chain} agent_runner=${agent_runner}"
+
   prepare-release:
     name: Prepare Release
     runs-on: ubuntu-24.04
@@ -63,8 +138,10 @@ jobs:
     name: Build base-jdk ${{ matrix.java-version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    needs: prepare-release
-    if: github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/')
+    needs:
+      - prepare-release
+      - changes
+    if: (github.ref_name == 'main' && needs.changes.outputs.jdk == 'true') || startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: read
     strategy:
@@ -148,8 +225,9 @@ jobs:
     timeout-minutes: 60
     needs:
       - prepare-release
+      - changes
       - build-jdk
-    if: github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/')
+    if: (github.ref_name == 'main' && needs.changes.outputs.gatling_chain == 'true') || startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: read
     strategy:
@@ -348,8 +426,9 @@ jobs:
     timeout-minutes: 30
     needs:
       - prepare-release
+      - changes
       - build-gatling-chain
-    if: github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/')
+    if: (github.ref_name == 'main' && needs.changes.outputs.gatling_chain == 'true') || startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: read
     strategy:
@@ -425,8 +504,10 @@ jobs:
     name: Build agent runner (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    needs: prepare-release
-    if: github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/')
+    needs:
+      - prepare-release
+      - changes
+    if: (github.ref_name == 'main' && needs.changes.outputs.agent_runner == 'true') || startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: read
     strategy:

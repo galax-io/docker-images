@@ -37,6 +37,8 @@ jobs:
     name: Detect Changed Scope
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       agent_runner: ${{ steps.filter.outputs.agent_runner }}
       jdk: ${{ steps.filter.outputs.jdk }}

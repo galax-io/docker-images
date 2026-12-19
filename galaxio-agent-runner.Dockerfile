@@ -10,9 +10,9 @@
 # Pinned by the digest of its index, which holds amd64 and arm64.
 ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
 # The engine runs the CLIs of exactly these versions.
-ARG CLAUDE_VERSION=0.3.326
-ARG CLAUDE_CODE_VERSION=2.1.326
-ARG CODEX_VERSION=0.169.0
+ARG CLAUDE_VERSION=0.3.346
+ARG CLAUDE_CODE_VERSION=2.1.346
+ARG CODEX_VERSION=0.177.4
 # agy's version and the release directory its manifest names, one build of it.
 ARG AGY_VERSION=1.5.20
 ARG AGY_RELEASE=1.5.20-6722198040346624
@@ -40,8 +40,8 @@ EOF
 FROM fetch AS claude
 ARG TARGETARCH
 ARG CLAUDE_VERSION
-ARG CLAUDE_X64_INTEGRITY=sha512-WMhDY07gk2O0E8FXTbrVYmPjSLFaYPDCPwsNueVxm6vZ7ek+lPaKuOMAxTb1K07TzSmTOexoWeX2Y9VrbVDMpw==
-ARG CLAUDE_ARM64_INTEGRITY=sha512-nYVN8jCcH490DCXIvby7rllzQFxLzKeKClfo2u/yv7mx3ipZQv344caULL/amwZ8w8GUzYyZ8hnS6pI9goSq+A==
+ARG CLAUDE_X64_INTEGRITY=sha512-Ow0f4RksQnKRG1zPh9nevFpmY+fn8Z+VOaHAy6z7AB8TZF7qb0UVSaxrrpBnPcJHdigYEXNr9Q71RRjDQWZ86w==
+ARG CLAUDE_ARM64_INTEGRITY=sha512-KSK8+Ca6nPWW7FzmM49Q/G7xr62HOdz/cNZXQldhx0+xzOPx++mGGJpBOJo7dGQmWTbhJIcLb8t6SyUudqV2vg==
 RUN <<'EOF'
 set -euo pipefail
 case "${TARGETARCH}" in
@@ -57,8 +57,8 @@ EOF
 FROM fetch AS codex
 ARG TARGETARCH
 ARG CODEX_VERSION
-ARG CODEX_X64_INTEGRITY=sha512-o05NyAOCDygSPRo1yinzxvkRSdmsZyBD9E7mbpmjRanSfM8lypqWtQgEo4XfNkwhuCR2aFu8mlGOsQGFXVbVww==
-ARG CODEX_ARM64_INTEGRITY=sha512-NZ/DaQUpcQmxmqee7Z9uC1rzw3GhSbooawcaTe1LN5Yk+WlinUKGdTXJgClRT/9ogQEEM9TWxYzvxPfj5G/xFg==
+ARG CODEX_X64_INTEGRITY=sha512-DRvCCqRt4krDATyxcEYVHHniCshGkSlDOAyZXp0APe1y9F3ZFlDnNKZSnGVtQVUPhjR/h5t4GeT8jCp/kUnfFw==
+ARG CODEX_ARM64_INTEGRITY=sha512-vjnkpPe0ZsQRgJSin3gjQ7pxkwXwjNKl6JCVna1aATurelz76ezktRGvjhkZY+T8GK/bGsjFiBgVAtOXt1nM1Q==
 # Beside the CLI the package keeps its code-mode host and, on its own PATH, ripgrep. Its Linux sandbox and its voice
 # host stay out: the engine turns the first off, and no call speaks.
 RUN <<'EOF'

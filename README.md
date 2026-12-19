@@ -129,7 +129,7 @@ Defined in `galaxio-agent-runner.Dockerfile`.
 
 - **Base image:** `nvcr.io/nvidia/base/ubuntu:24.04` (pinned by multi-arch digest)
 - **Architectures:** `linux/amd64`, `linux/arm64`
-- **Installed tools:** `git` (`1:2.43.0*`) and `gh` (`2.45.0*`) via apt; `claude` (`2.1.326`), `codex` (`0.169.0`), `codex-code-mode-host`, `rg` (ripgrep), and `agy` (`1.5.20`) in `/usr/local/bin` (CLIs verified by SHA-512 during build)
+- **Installed tools:** `git` (`1:2.43.0*`) and `gh` (`2.45.0*`) via apt; `claude` (`2.1.346`), `codex` (`0.177.4`), `codex-code-mode-host`, `rg` (ripgrep), and `agy` (`1.5.20`) in `/usr/local/bin` (CLIs verified by SHA-512 during build)
 - **User:** `nonroot:nonroot` (`65532:65532`), shell `/bin/bash`
 - **Excluded / unset:** no JDK, no build tools, no `WORKDIR`, no `ENTRYPOINT`, no `CMD`
 

@@ -149,6 +149,7 @@ Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; n
 | Python | uv `0.13.10` (`uv`, `uvx`), Python `3.15.2` (`python`, `python3`), ruff `0.17.6` |
 | Shell | shellcheck `0.11.0`, shfmt `3.14.1` |
 | Infrastructure | OpenTofu `1.13.1` (`tofu`) |
+| Schema and YAML | yq `4.55.1` (mikefarah/yq), jv `0.7.0` (santhosh-tekuri/jsonschema) |
 | Builds and utilities | `build-essential` (`gcc`, `make`), `curl`, `jq`, `unzip`, `zip`, `xz-utils` (`xz`) |
 
 - **Package registry hosts (`spec.sandbox.packages` in `tenant.yaml`):**

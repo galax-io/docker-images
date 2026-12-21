@@ -12,7 +12,7 @@ ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e8258
 # The engine runs the CLIs of exactly these versions.
 ARG CLAUDE_VERSION=0.3.354
 ARG CLAUDE_CODE_VERSION=2.1.354
-ARG CODEX_VERSION=0.177.4
+ARG CODEX_VERSION=0.179.0
 # agy's version and the release directory its manifest names, one build of it.
 ARG AGY_VERSION=1.6.1
 ARG AGY_RELEASE=1.6.1-5833254750781440
@@ -57,8 +57,8 @@ EOF
 FROM fetch AS codex
 ARG TARGETARCH
 ARG CODEX_VERSION
-ARG CODEX_X64_INTEGRITY=sha512-DRvCCqRt4krDATyxcEYVHHniCshGkSlDOAyZXp0APe1y9F3ZFlDnNKZSnGVtQVUPhjR/h5t4GeT8jCp/kUnfFw==
-ARG CODEX_ARM64_INTEGRITY=sha512-vjnkpPe0ZsQRgJSin3gjQ7pxkwXwjNKl6JCVna1aATurelz76ezktRGvjhkZY+T8GK/bGsjFiBgVAtOXt1nM1Q==
+ARG CODEX_X64_INTEGRITY=sha512-4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA==
+ARG CODEX_ARM64_INTEGRITY=sha512-lC8ru79BqsM45MgS5GD7oRYKucRp7KrKrSPkk9WMecOZPJ2M9HQc/RAHn7kujvevS5UDQG1d+eBAExAvL9jTzg==
 # Beside the CLI the package keeps its code-mode host and, on its own PATH, ripgrep. Its Linux sandbox and its voice
 # host stay out: the engine turns the first off, and no call speaks.
 RUN <<'EOF'

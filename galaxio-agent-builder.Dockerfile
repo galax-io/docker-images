@@ -2,7 +2,7 @@
 # check=error=true
 # galaxio-agent-builder: galaxio-agent-runner with the base toolchains of the Galaxio SDLC's repositories (BCKLG-1063):
 # Java (a JDK, sbt, Maven, Gradle), Go with golangci-lint, TypeScript (Node.js, TypeScript, bun), Python through uv,
-# ruff, shellcheck, shfmt, OpenTofu and a C toolchain. Each is pinned, and each archive is checked before it is opened.
+# ruff, shellcheck, shfmt, OpenTofu, yq, jv and a C toolchain. Each is pinned, and each archive is checked before it is opened.
 # A tenant names it as the image of its calls' sandboxes (`spec.sandbox.image`), and its commands fetch their packages
 # from the registries the tenant opens (`spec.sandbox.packages`). It stands outside the Gatling chain.
 # It sets no WORKDIR, ENTRYPOINT or CMD: the sandbox keeps /sandbox as its workspace and gives its own command.
@@ -26,6 +26,8 @@ ARG RUFF_VERSION=0.17.6
 ARG SHELLCHECK_VERSION=0.11.0
 ARG SHFMT_VERSION=3.14.1
 ARG TOFU_VERSION=1.13.1
+ARG YQ_VERSION=4.55.1
+ARG JV_VERSION=0.7.0
 ARG BASE=nvcr.io/nvidia/base/ubuntu:24.04@sha256:8b39ffabffe34dbd03644f0d92e82587681bca5ced1cf762a9c9d6523e177b17
 
 FROM ${JDK} AS jdk
@@ -237,11 +239,37 @@ tar -xzf /tmp/tofu.tgz -C /tmp/tofu
 install -D -m 0755 /tmp/tofu/tofu /out/tofu
 EOF
 
+FROM fetch AS yq
+ARG TARGETARCH
+ARG YQ_VERSION
+ARG YQ_X64_SHA256=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+ARG YQ_ARM64_SHA256=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
+RUN <<'EOF'
+set -euo pipefail
+case "${TARGETARCH}" in
+  amd64) checksum="${YQ_X64_SHA256}" ;;
+  arm64) checksum="${YQ_ARM64_SHA256}" ;;
+  *) echo "no yq for ${TARGETARCH}" >&2; exit 1 ;;
+esac
+fetched "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${TARGETARCH}" /tmp/yq "${checksum}"
+install -D -m 0755 /tmp/yq /out/yq
+EOF
+
+# jv from the Go module proxy, by go install, which checks every module against sum.golang.org.
+FROM fetch AS jv
+ARG JV_VERSION
+COPY --from=go /out/go /usr/local/go
+RUN <<'EOF'
+set -euo pipefail
+GOPATH=/tmp/gopath GOCACHE=/tmp/gocache GOBIN=/out GOTOOLCHAIN=local CGO_ENABLED=0 \
+  /usr/local/go/bin/go install "github.com/santhosh-tekuri/jsonschema/cmd/jv@v${JV_VERSION}"
+EOF
+
 FROM ${RUNNER_IMAGE}
 
 LABEL maintainer="Galaxio Team"
 LABEL org.opencontainers.image.title="galaxioteam/galaxio-agent-builder"
-LABEL org.opencontainers.image.description="Sandbox image of an agent call that builds: the Galaxio agent runner with Java, Go, TypeScript, Python, shell and OpenTofu toolchains."
+LABEL org.opencontainers.image.description="Sandbox image of an agent call that builds: the Galaxio agent runner with Java, Go, TypeScript, Python, shell, OpenTofu, yq and jv toolchains."
 
 # A C toolchain (cgo, native modules) and the programs a build's scripts take for granted, from the base's packages.
 USER root
@@ -265,6 +293,8 @@ COPY --from=python /opt/python /opt/python
 COPY --from=ruff /out/ruff /usr/local/bin/
 COPY --from=shell-tools /out/shellcheck /out/shfmt /usr/local/bin/
 COPY --from=tofu /out/tofu /usr/local/bin/
+COPY --from=yq /out/yq /usr/local/bin/
+COPY --from=jv /out/jv /usr/local/bin/
 # `java` is the wrapper that gives a sandbox's JVM the proxy's authority. No JAVA_HOME is set: the build tools take
 # `java` from PATH.
 COPY --chmod=0755 resources/agent-java.sh /usr/local/bin/java
@@ -301,6 +331,8 @@ ARG RUFF_VERSION
 ARG SHELLCHECK_VERSION
 ARG SHFMT_VERSION
 ARG TOFU_VERSION
+ARG YQ_VERSION
+ARG JV_VERSION
 RUN <<'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -331,6 +363,8 @@ test "$(ruff --version)" = "ruff ${RUFF_VERSION}"
 [[ "$(shellcheck --version)" == *"version: ${SHELLCHECK_VERSION}"* ]]
 test "$(shfmt --version)" = "v${SHFMT_VERSION}"
 [[ "$(tofu version)" == "OpenTofu v${TOFU_VERSION}"* ]]
+[[ "$(yq --version)" == *"mikefarah/yq"* && "$(yq --version)" == *"version v${YQ_VERSION}"* ]]
+[[ "$(jv --version)" == *" v${JV_VERSION}"* ]]
 printf 'int main(void) { return 0; }\n' >main.c
 gcc -o main main.c && ./main
 make --version

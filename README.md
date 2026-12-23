@@ -131,14 +131,14 @@ Defined in `galaxio-agent-runner.Dockerfile`.
 - **Architectures:** `linux/amd64`, `linux/arm64`
 - **Installed tools:** `git` (`1:2.43.0*`) and `gh` (`2.45.0*`) via apt; `claude` (`2.1.354`), `codex` (`0.179.0`), `codex-code-mode-host`, `rg` (ripgrep), and `agy` (`1.6.1`) in `/usr/local/bin` (CLIs verified by SHA-512 during build)
 - **User:** `nonroot:nonroot` (`65532:65532`), shell `/bin/bash`
-- **Excluded / unset:** no JDK, no build tools, no `WORKDIR`, no `ENTRYPOINT`, no `CMD`
+- **Excluded / unset:** no JDK, no build tools, no `WORKDIR`, no `ENTRYPOINT`; `CMD` is the base image's `/bin/bash`
 
 #### `galaxioteam/galaxio-agent-builder`
 
 Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; not published to Docker Hub).
 
 - **Architectures:** `linux/amd64`, `linux/arm64`
-- **User:** `nonroot:nonroot` (`65532:65532`); no `WORKDIR`, no `ENTRYPOINT`, no `CMD`
+- **User:** `nonroot:nonroot` (`65532:65532`); no `WORKDIR`, no `ENTRYPOINT`; `CMD` is `/bin/bash`, inherited through the runner
 - **Installed toolchains (language tools symlinked or installed in `/usr/local/bin`; base packages installed via apt):**
 
 | Ecosystem | Pinned tools |
@@ -328,12 +328,13 @@ docker run --rm -it \
 
 ### How to build Gatling images locally
 
-Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across dependent images (see [Gatling builder images](#gatling-builder-images) and [Gatling runtime and debug images](#gatling-runtime-and-debug-images) for all build arguments):
+Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across dependent images (see [Gatling builder images](#gatling-builder-images) and [Gatling runtime and debug images](#gatling-runtime-and-debug-images) for all build arguments). These images are `linux/amd64` only: keep `--platform linux/amd64` on an arm64 host too (such as Apple Silicon), or the debug image fails to build.
 
 1. Build `base-jdk`:
 
    ```bash
    docker build \
+     --platform linux/amd64 \
      -f java.Dockerfile \
      --build-arg JAVA_VERSION=21 \
      -t galaxioteam/base-jdk:21-local .
@@ -343,6 +344,7 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
 
    ```bash
    docker build \
+     --platform linux/amd64 \
      -f gatling-sbt-builder.Dockerfile \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
@@ -353,6 +355,7 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
 
    ```bash
    docker build \
+     --platform linux/amd64 \
      -f gatling-runtime.Dockerfile \
      --build-arg BUILDER_IMAGE=galaxioteam/gatling-sbt-builder \
      --build-arg BUILDER_TOOL=sbt \
@@ -364,6 +367,7 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
 
    ```bash
    docker build \
+     --platform linux/amd64 \
      -f gatling-debug.Dockerfile \
      --build-arg RUNTIME_IMAGE=galaxioteam/gatling-sbt-runtime \
      --build-arg RUNTIME_VERSION=21-local \
@@ -378,6 +382,7 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
 
    ```bash
    docker build \
+     --platform linux/amd64 \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
      --build-arg GALAXIO_CLI_VERSION=0.6.1 \

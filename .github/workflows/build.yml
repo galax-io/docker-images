@@ -470,33 +470,10 @@ jobs:
         run: docker pull "${{ steps.image.outputs.ref }}"
 
       - name: Run Gatling BasicSimulation smoke test
-        shell: bash
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
           TOOL: ${{ matrix.tool }}
-          FIXTURE_DIR: ${{ github.workspace }}/tests/fixtures/${{ matrix.tool }}
-        run: |
-          set -euo pipefail
-
-          case "${TOOL}" in
-            sbt)
-              cmd='cd /project && sbt "Gatling / testOnly computerdatabase.BasicSimulation"'
-              ;;
-            maven)
-              cmd='cd /project && mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation'
-              ;;
-            gradle)
-              cmd='cd /project && gradle --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation'
-              ;;
-          esac
-
-          tmp_target="$(mktemp -d)"
-          trap 'rm -rf "${tmp_target}"' EXIT
-          docker run --rm \
-            -v "${FIXTURE_DIR}:/project" \
-            -v "${tmp_target}:/project/target" \
-            "${IMAGE}" \
-            bash -c "${cmd}"
+        run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"
 
   # Each platform is built on a runner of its own; a release pushes both and the next job joins them. Without a
   # release the build only proves the image and writes nothing to the registry.

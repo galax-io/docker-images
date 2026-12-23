@@ -16,7 +16,7 @@ Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; Git
 
 ```bash
 # hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt shellcheck hadolint); the hook runs lefthook.yml, CI checks the same
-# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_spdx_headers,pull_request_build,run_gatling_simulation,sbt_warmup}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
+# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_spdx_headers,integration_commands,pull_request_build,run_gatling_simulation,sbt_warmup}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
 # build         scripts/build-agent-runner.sh, then scripts/build-agent-builder.sh
 # smoke         tests/test_runtime_smoke.sh <image>
 # integration   tests/test_integration.sh <image> [image-type]
@@ -48,7 +48,7 @@ The test rules are the constitution's Principle VII; this is how each layer runs
 
 | Layer | What it covers | Run |
 |---|---|---|
-| script | hermetic bash suites with stubbed binaries: local builds, BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, Spec Kit kit, worktree hook | the `# test` line |
+| script | hermetic bash suites with stubbed binaries: local builds, BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook | the `# test` line |
 | image build | the last `RUN` of each Dockerfile proves its tools | `scripts/build-agent-runner.sh`, `scripts/build-agent-builder.sh`; the build workflows |
 | runtime smoke | a runtime image: UID 65532, build tool, entrypoint | `tests/test_runtime_smoke.sh <image>`; the build workflows |
 | integration | a pulled image of any role | `tests/test_integration.sh <image> [image-type]` |

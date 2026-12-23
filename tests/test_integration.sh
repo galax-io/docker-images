@@ -50,6 +50,14 @@ check() {
   fi
 }
 
+# A runtime image's ENTRYPOINT is `/bin/bash -c`, so its command is one argument; the other images take it as it is.
+in_image() {
+  case "${IMAGE_TYPE}" in
+    *-runtime) timeout 60 docker run --rm "${IMAGE_REF}" "$*" ;;
+    *) timeout 60 docker run --rm "${IMAGE_REF}" "$@" ;;
+  esac
+}
+
 printf '=== Integration test: %s  (type=%s) ===\n\n' "${IMAGE_REF}" "${IMAGE_TYPE}"
 
 # ---------------------------------------------------------------------------
@@ -60,18 +68,9 @@ check "docker pull ${IMAGE_REF}" timeout 120 docker pull "${IMAGE_REF}"
 
 # ---------------------------------------------------------------------------
 # Test 2: non-root UID = 65532
-# Runtime images use ENTRYPOINT ["/bin/bash", "-c"], pass command as string.
-# Other images have no custom ENTRYPOINT — pass command directly.
 # ---------------------------------------------------------------------------
 printf '--- Test: non-root UID ---\n'
-case "${IMAGE_TYPE}" in
-  *-runtime)
-    uid_output="$(timeout 60 docker run --rm "${IMAGE_REF}" "id -u" 2>&1 || echo "error")"
-    ;;
-  *)
-    uid_output="$(timeout 60 docker run --rm "${IMAGE_REF}" id -u 2>&1 || echo "error")"
-    ;;
-esac
+uid_output="$(in_image id -u 2>&1 || echo "error")"
 uid_output="$(printf '%s' "${uid_output}" | tr -d '[:space:]')"
 if [[ "${uid_output}" == "65532" ]]; then
   pass "UID is 65532 (nonroot)"
@@ -83,14 +82,7 @@ fi
 # Test 3: entrypoint echo
 # ---------------------------------------------------------------------------
 printf '--- Test: entrypoint ---\n'
-case "${IMAGE_TYPE}" in
-  *-runtime)
-    check "entrypoint echo ok" timeout 60 docker run --rm "${IMAGE_REF}" "echo ok"
-    ;;
-  *)
-    check "entrypoint echo ok" timeout 60 docker run --rm "${IMAGE_REF}" echo ok
-    ;;
-esac
+check "entrypoint echo ok" in_image echo ok
 
 # ---------------------------------------------------------------------------
 # Test 4: build tool version check
@@ -98,16 +90,16 @@ esac
 printf '--- Test: build tool ---\n'
 case "${IMAGE_TYPE}" in
   *sbt*)
-    check "sbt --version" timeout 60 docker run --rm "${IMAGE_REF}" sbt --version
+    check "sbt --version" in_image sbt --version
     ;;
   *maven*)
-    check "mvn --version" timeout 60 docker run --rm "${IMAGE_REF}" mvn --version
+    check "mvn --version" in_image mvn --version
     ;;
   *gradle*)
-    check "gradle --version" timeout 60 docker run --rm "${IMAGE_REF}" gradle --version
+    check "gradle --version" in_image gradle --version
     ;;
   *)
-    check "java -version" timeout 60 docker run --rm "${IMAGE_REF}" java -version
+    check "java -version" in_image java -version
     ;;
 esac
 

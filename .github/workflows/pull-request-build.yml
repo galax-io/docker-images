@@ -463,30 +463,7 @@ jobs:
         run: docker pull "galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-${{ github.sha }}"
 
       - name: Run Gatling BasicSimulation smoke test
-        shell: bash
         env:
           IMAGE: "galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-${{ github.sha }}"
           TOOL: ${{ matrix.tool }}
-          FIXTURE_DIR: ${{ github.workspace }}/tests/fixtures/${{ matrix.tool }}
-        run: |
-          set -euo pipefail
-
-          case "${TOOL}" in
-            sbt)
-              cmd='cd /project && sbt "Gatling / testOnly computerdatabase.BasicSimulation"'
-              ;;
-            maven)
-              cmd='cd /project && mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation'
-              ;;
-            gradle)
-              cmd='cd /project && gradle --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation'
-              ;;
-          esac
-
-          tmp_target="$(mktemp -d)"
-          trap 'rm -rf "${tmp_target}"' EXIT
-          docker run --rm \
-            -v "${FIXTURE_DIR}:/project" \
-            -v "${tmp_target}:/project/target" \
-            "${IMAGE}" \
-            bash -c "${cmd}"
+        run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"

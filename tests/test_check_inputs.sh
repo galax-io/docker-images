@@ -15,12 +15,13 @@ trap 'rm -rf "$tmpdir"' EXIT INT TERM
 
 make_clean_repo() {
   local dir="$1"
-  mkdir -p "${dir}/.github/workflows" "${dir}/.github/actions/setup-buildkit" "${dir}/resources"
+  mkdir -p "${dir}/.github/workflows" "${dir}/.github/actions/setup-buildkit" "${dir}/resources" "${dir}/tests"
   cp "${REPO_ROOT}"/*.Dockerfile "${dir}/"
   cp "${REPO_ROOT}/.github/versions.env" "${dir}/.github/versions.env"
   cp "${REPO_ROOT}/.github/workflows/"*.yml "${dir}/.github/workflows/"
   cp "${REPO_ROOT}/.github/actions/setup-buildkit/action.yml" "${dir}/.github/actions/setup-buildkit/"
   cp "${REPO_ROOT}/resources/sbt-warmup.sh" "${dir}/resources/sbt-warmup.sh"
+  cp -R "${REPO_ROOT}/tests/fixtures" "${dir}/tests/fixtures"
 }
 
 assert_fails_with() {
@@ -81,7 +82,21 @@ grep -v 'GALAXIO_CLI_CHECKSUM=' "${d}/.github/workflows/_build-images.yml" >"${d
 mv "${d}/tmp" "${d}/.github/workflows/_build-images.yml"
 assert_fails_with "${d}" "GALAXIO_CLI_CHECKSUM" "rejects missing explicit GALAXIO_CLI_CHECKSUM"
 
-# 8. SPDX header check.
+# 8. Rejects fixture sbt.version drift from versions.env.
+d="${tmpdir}/fixture-sbt-drift"
+make_clean_repo "${d}"
+printf 'sbt.version=0.0.0\n' >"${d}/tests/fixtures/sbt/project/build.properties"
+assert_fails_with "${d}" "tests/fixtures/sbt/project/build.properties" "rejects fixture sbt.version drift"
+
+# 9. Rejects fixture Maven gatling.version drift from versions.env.
+d="${tmpdir}/fixture-maven-drift"
+make_clean_repo "${d}"
+sed 's|<gatling.version>.*</gatling.version>|<gatling.version>0.0.0</gatling.version>|' \
+  "${d}/tests/fixtures/maven/pom.xml" >"${d}/tmp"
+mv "${d}/tmp" "${d}/tests/fixtures/maven/pom.xml"
+assert_fails_with "${d}" "tests/fixtures/maven/pom.xml" "rejects fixture maven gatling.version drift"
+
+# 10. SPDX header check.
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "shebang must be on line 1"
 [[ "$(sed -n 2p "${SCRIPT}")" == '# SPDX-License-Identifier: Apache-2.0' ]] || fail "SPDX header must be on line 2"
 [[ -x "${SCRIPT}" ]] || fail "check-inputs.sh must be executable"

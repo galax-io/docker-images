@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs BasicSimulation of tests/fixtures/<tool> in a gatling runtime image.
+# Runs BasicSimulation of tests/fixtures/<tool> offline (--network=none) in a gatling runtime image
+# against its warmed cache.
 # Usage: tests/run_gatling_simulation.sh <image> <sbt|maven|gradle>
 # Fails when the build tool fails, no simulation ran, or its assertion did not hold.
 
@@ -14,8 +15,8 @@ TOOL="$2"
 
 case "${TOOL}" in
   sbt) run='sbt "Gatling / testOnly computerdatabase.BasicSimulation"' ;;
-  maven) run='mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation' ;;
-  gradle) run='gradle --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation' ;;
+  maven) run='mvn -o -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation' ;;
+  gradle) run='gradle --offline --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation' ;;
   *)
     echo "unknown build tool: ${TOOL}" >&2
     exit 1
@@ -25,7 +26,7 @@ esac
 # The checkout belongs to another user than the image's 65532, so the build runs in a copy. The image's ENTRYPOINT is
 # `/bin/bash -c`: the whole command is its one argument.
 fixture="$(CDPATH='' cd "$(dirname "$0")" && pwd)/fixtures/${TOOL}"
-docker run --rm -v "${fixture}:/fixture:ro" "${IMAGE}" "
+docker run --rm --network=none -v "${fixture}:/fixture:ro" "${IMAGE}" "
   set -euo pipefail
   cd \"\$(mktemp -d)\"
   cp -R /fixture/. .

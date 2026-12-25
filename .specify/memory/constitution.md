@@ -115,7 +115,7 @@ Every behavior change in repository scripts, workflows, or image builds is drive
   (`.github/scripts/verify-image.sh` against `.github/image-budgets.env`), and pre-push Trivy
   `CRITICAL,HIGH` CVE scanning (`.github/actions/scan-image`) in CI.
 - Refactoring MUST NOT change a test in the same commit as a behavior change.
-- Comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation), and say why, not what. They MUST NEVER explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
+- **Documentation-only comments:** Code comments MUST be used strictly for documentation attached to packages or declarations (public API docs, docstrings, generated or contract documentation) and mandatory tool directives (`// Deprecated:`, `//nolint:` with reason, `//go:`, `# shellcheck disable=`, action SHA version pins, or compiler-warning suppressions). Explanatory comments inside function, method, or test bodies — whether explaining what or why, or excusing hacks, workarounds, or unclear code — are FORBIDDEN: fix the underlying code or design so it is self-explanatory. Where code you change holds such a comment, remove it and rework the code it excuses.
 
 Rationale: these images are only checked by running them; a red chain is never released.
 
@@ -166,4 +166,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 6.0.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25
+**Version**: 6.1.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25

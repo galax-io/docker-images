@@ -49,7 +49,7 @@ A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pa
 
 **Ask first**, when the task or its spec does not already say so: a new or upgraded dependency, a breaking change of a published API or a serialized format, a change of how a release is built or published, a licence change; here also a renamed image or tag scheme, and a change of the environment variables, of the paths in `/home/nonroot` or of the runtime `ENTRYPOINT`. Others depend on these, and a published version cannot be taken back. With no one to answer, leave that part undone and say so in the answer.
 
-**Never:** push images or BuildKit caches to Docker Hub from a pull request or a plain push to `main`.
+**Never:** push images or BuildKit caches to Docker Hub from a pull request or a plain push to `main`; write explanatory comments inside function, method, or test bodies (comments are strictly for package/declaration documentation and mandatory tool directives); when changing code that holds such a comment, remove it and rework the code it excuses.
 
 ## Release
 

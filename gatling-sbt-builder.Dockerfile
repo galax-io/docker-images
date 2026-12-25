@@ -3,19 +3,19 @@ ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
 ARG BASE_IMAGE=galaxioteam/base-jdk
 ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
-ARG SBT_VERSION=1.11.3
+ARG SBT_VERSION=1.13.2
 ARG GATLING_VERSION=3.13.5
 ARG GATLING_SBT_VERSION=4.18.1
-ARG PICATINNY_VERSION=1.12.3
-ARG GALAXIO_CLI_VERSION=0.6.1
+ARG PICATINNY_VERSION=1.31.0
+ARG GALAXIO_CLI_VERSION=0.21.0
 # SHA256 checksum of galaxio-cli binary release for verification.
 # See: https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea
+ARG GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5
 
 # Warmup: official sbt image (has JDK + sbt + scala + bash + curl)
 # Uses `galaxio template init` with all plugins (kafka, jdbc, amqp) enabled
 # to warm the real dependency graph into Coursier cache
-FROM sbtscala/scala-sbt:eclipse-temurin-21.0.7_6_${SBT_VERSION}_2.13.16 AS warmup
+FROM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_${SBT_VERSION}_2.13.18 AS warmup
 
 ARG SBT_VERSION
 ARG GATLING_VERSION

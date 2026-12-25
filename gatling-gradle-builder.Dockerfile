@@ -3,7 +3,7 @@ ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
 ARG BASE_IMAGE=galaxioteam/base-jdk
 ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
-ARG GRADLE_VERSION=8.10.2
+ARG GRADLE_VERSION=8.14.9
 ARG GATLING_VERSION=3.13.5
 
 # Warmup: official gradle image (has JDK + gradle + bash, runs as 'gradle' user)

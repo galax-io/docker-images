@@ -6,7 +6,7 @@
 # that are absent in distroless images.
 ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
-ARG GALAXIO_CLI_VERSION=0.6.1
+ARG GALAXIO_CLI_VERSION=0.21.0
 
 FROM eclipse-temurin:${JAVA_VERSION}-jdk-jammy AS jdk
 
@@ -33,7 +33,7 @@ FROM debian:bookworm-slim AS downloader
 ARG GALAXIO_CLI_VERSION
 # SHA256 checksum of the galaxio-cli release tar.gz. Verified before installation.
 # Find current checksums at: https://github.com/galax-io/galaxio-cli/releases/download/v{VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea
+ARG GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5
 
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 

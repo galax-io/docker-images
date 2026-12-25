@@ -51,7 +51,7 @@ Defined in `java.Dockerfile`.
 - **Base OS:** `debian:bookworm-slim`
 - **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, and `man`, installed at `/opt/java/openjdk`
 - **Installed packages:** `bash`, `ca-certificates`, `curl`
-- **Bundled CLI:** `galaxio` (`0.6.1`) at `/usr/local/bin/galaxio`, verified by SHA-256 checksum during build
+- **Bundled CLI:** `galaxio` (`0.21.0`) at `/usr/local/bin/galaxio`, verified by SHA-256 checksum during build
 - **User and workdir:** `nonroot:nonroot` (`65532:65532`), shell `/usr/sbin/nologin`, `WORKDIR /home/nonroot`
 - **Default environment:**
   - `JAVA_HOME=/opt/java/openjdk`
@@ -68,9 +68,9 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 | Image (`Dockerfile`) | Build-time inputs (`ARG` defaults) | Runtime inputs | Baked-in tools and warmed caches | Runtime outputs |
 |---|---|---|---|---|
-| `galaxioteam/gatling-sbt-builder` (`gatling-sbt-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `SBT_VERSION=1.11.3`, `GATLING_VERSION=3.13.5`, `GATLING_SBT_VERSION=4.18.1`, `PICATINNY_VERSION=1.12.3`, `GALAXIO_CLI_VERSION=0.6.1`, `GALAXIO_CLI_CHECKSUM` | Mounted sbt project (`build.sbt`, `project/`, `src/`); optional `SBT_OPTS`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON` | `sbt` `1.11.3` (`/usr/share/sbt`, `/usr/local/bin/sbt`), Scala `2.13` (`/usr/share/scala`), `galaxio` `0.6.1`; warmed `/home/nonroot/.sbt` and `/home/nonroot/.cache/coursier/v1` (Gatling `3.13.5`, `gatling-sbt` `4.18.1`, `gatling-picatinny` `1.12.3`, Kafka/JDBC/AMQP template plugins) | Compiled classes under `<project>/target/` and `<project>/project/target/`; Gatling reports under `<project>/target/gatling/` |
-| `galaxioteam/gatling-maven-builder` (`gatling-maven-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `MAVEN_VERSION=3.9.9`, `GATLING_VERSION=3.13.5` | Mounted Maven project (`pom.xml`, `src/test/`); optional `MAVEN_OPTS`, `JAVA_OPTS_COMMON` | Apache Maven `3.9.9` (`/usr/share/maven`), `galaxio` `0.6.1`; warmed `/home/nonroot/.m2` (`gatling-charts-highcharts` `3.13.5`, `gatling-maven-plugin` `4.16.3`) | Compiled classes under `<project>/target/`; Gatling reports under `<project>/target/gatling/` |
-| `galaxioteam/gatling-gradle-builder` (`gatling-gradle-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `GRADLE_VERSION=8.10.2`, `GATLING_VERSION=3.13.5` | Mounted Gradle project (`build.gradle`, `settings.gradle`, `src/gatling/`); optional `GRADLE_OPTS`, `JAVA_OPTS_COMMON` | Gradle `8.10.2` (`/opt/gradle`), `galaxio` `0.6.1`; warmed `/home/nonroot/.gradle` (`io.gatling.gradle` `3.13.5.4`, `gatling-charts-highcharts` `3.13.5`) | Compiled classes under `<project>/build/`; project state under `<project>/.gradle/`; Gatling reports under `<project>/build/reports/gatling/` |
+| `galaxioteam/gatling-sbt-builder` (`gatling-sbt-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `SBT_VERSION=1.13.2`, `GATLING_VERSION=3.13.5`, `GATLING_SBT_VERSION=4.18.1`, `PICATINNY_VERSION=1.31.0`, `GALAXIO_CLI_VERSION=0.21.0`, `GALAXIO_CLI_CHECKSUM` | Mounted sbt project (`build.sbt`, `project/`, `src/`); optional `SBT_OPTS`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON` | `sbt` `1.13.2` (`/usr/share/sbt`, `/usr/local/bin/sbt`), Scala `2.13` (`/usr/share/scala`), `galaxio` `0.21.0`; warmed `/home/nonroot/.sbt` and `/home/nonroot/.cache/coursier/v1` (Gatling `3.13.5`, `gatling-sbt` `4.18.1`, `gatling-picatinny` `1.31.0`, Kafka/JDBC/AMQP template plugins) | Compiled classes under `<project>/target/` and `<project>/project/target/`; Gatling reports under `<project>/target/gatling/` |
+| `galaxioteam/gatling-maven-builder` (`gatling-maven-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `MAVEN_VERSION=3.9.16`, `GATLING_VERSION=3.13.5` | Mounted Maven project (`pom.xml`, `src/test/`); optional `MAVEN_OPTS`, `JAVA_OPTS_COMMON` | Apache Maven `3.9.16` (`/usr/share/maven`), `galaxio` `0.21.0`; warmed `/home/nonroot/.m2` (`gatling-charts-highcharts` `3.13.5`, `gatling-maven-plugin` `4.16.3`) | Compiled classes under `<project>/target/`; Gatling reports under `<project>/target/gatling/` |
+| `galaxioteam/gatling-gradle-builder` (`gatling-gradle-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `GRADLE_VERSION=8.14.9`, `GATLING_VERSION=3.13.5` | Mounted Gradle project (`build.gradle`, `settings.gradle`, `src/gatling/`); optional `GRADLE_OPTS`, `JAVA_OPTS_COMMON` | Gradle `8.14.9` (`/opt/gradle`), `galaxio` `0.21.0`; warmed `/home/nonroot/.gradle` (`io.gatling.gradle` `3.13.5.4`, `gatling-charts-highcharts` `3.13.5`) | Compiled classes under `<project>/build/`; project state under `<project>/.gradle/`; Gatling reports under `<project>/build/reports/gatling/` |
 
 #### Builder environment variables
 
@@ -84,8 +84,8 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 | Argument | Default | Description |
 |---|---|---|
-| `GALAXIO_CLI_VERSION` | `0.6.1` | Release version of `galaxio-cli` to download. |
-| `GALAXIO_CLI_CHECKSUM` | `711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea` | SHA-256 digest of `galaxio_<VERSION>_linux_amd64.tar.gz` verified by `sha256sum -c` before extraction. |
+| `GALAXIO_CLI_VERSION` | `0.21.0` | Release version of `galaxio-cli` to download. |
+| `GALAXIO_CLI_CHECKSUM` | `f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5` | SHA-256 digest of `galaxio_<VERSION>_linux_amd64.tar.gz` verified by `sha256sum -c` before extraction. |
 
 ### Gatling runtime and debug images
 
@@ -385,8 +385,8 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
      --platform linux/amd64 \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
-     --build-arg GALAXIO_CLI_VERSION=0.6.1 \
-     --build-arg GALAXIO_CLI_CHECKSUM=711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea \
+     --build-arg GALAXIO_CLI_VERSION=0.21.0 \
+     --build-arg GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5 \
      -f gatling-sbt-builder.Dockerfile \
      -t galaxioteam/gatling-sbt-builder:21-local .
    ```

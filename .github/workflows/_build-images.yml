@@ -59,8 +59,61 @@ on:
 # (packages: read in pull-request-build.yml, packages: write in build.yml).
 
 jobs:
+  preflight:
+    name: Preflight lint and script tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hadolint (pinned)
+        env:
+          HADOLINT_VERSION: v2.17.0
+          HADOLINT_CHECKSUM: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64" -o /tmp/hadolint
+          echo "${HADOLINT_CHECKSUM}  /tmp/hadolint" | sha256sum -c -
+          sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
+          rm -f /tmp/hadolint
+
+      - name: Lint Dockerfiles and shell scripts
+        run: |
+          set -euo pipefail
+          hadolint --failure-threshold error ./*.Dockerfile
+          shellcheck --severity=warning .github/scripts/*.sh resources/*.sh scripts/*.sh tests/*.sh .githooks/*_test.sh
+
+      - name: Verify pinned inputs, SPDX headers, and script tests
+        run: |
+          set -euo pipefail
+          bash .github/scripts/check-inputs.sh
+          bash .github/scripts/check-spdx-headers.sh
+          rc=0
+          for t in \
+            tests/test_build_agent_builder.sh \
+            tests/test_build_agent_runner.sh \
+            tests/test_buildkit_build.sh \
+            tests/test_check_inputs.sh \
+            tests/test_check_spdx_headers.sh \
+            tests/test_detect_scope.sh \
+            tests/test_integration_commands.sh \
+            tests/test_pull_request_build.sh \
+            tests/test_run_gatling_simulation.sh \
+            tests/test_runtime_smoke_unit.sh \
+            tests/test_sbt_warmup.sh \
+            scripts/*_test.sh \
+            .githooks/*_test.sh; do
+            echo "==> ${t}"
+            bash "${t}" || rc=1
+          done
+          exit "${rc}"
+
   build-jdk:
     name: Build base-jdk ${{ matrix.java-version }}
+    needs: [preflight]
     if: ${{ inputs.jdk && (inputs.push_images || inputs.cache_export || !inputs.gatling_any) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -74,8 +127,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Load versions
-        run: grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
+      - name: Load versions and OCI metadata
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -101,27 +157,26 @@ jobs:
           CACHE_EXPORT: ${{ inputs.cache_export }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          IMAGE_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [[ "${PUSH_IMAGE}" == "true" ]]; then
             image_tags="${JAVA_VERSION}-${RELEASE_VERSION}"$'\n'"${JAVA_VERSION}-${RELEASE_TAG}"
-            base_version="${RELEASE_VERSION}"
           else
             image_tags="${JAVA_VERSION}-local"
-            base_version="local"
           fi
           export IMAGE_NAME="galaxioteam/base-jdk"
           export IMAGE_TAGS="${image_tags}"
           export DOCKERFILE_PATH="java.Dockerfile"
           export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}"
-          export BUILD_ARGS=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"
+          export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
           export CONTEXT_DIR="."
           ./.github/scripts/buildkit-build.sh
 
   build-gatling-chain:
     name: Build gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }})
-    needs: [build-jdk]
-    if: ${{ !cancelled() && inputs.gatling_any && (needs.build-jdk.result == 'success' || needs.build-jdk.result == 'skipped') }}
+    needs: [preflight, build-jdk]
+    if: ${{ !cancelled() && inputs.gatling_any && needs.preflight.result == 'success' && (needs.build-jdk.result == 'success' || needs.build-jdk.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -135,8 +190,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Load versions
-        run: grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
+      - name: Load versions and OCI metadata
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -166,8 +224,11 @@ jobs:
           CACHE_EXPORT: 'false'
           OCI_LAYOUT_DIR: ${{ runner.temp }}/base-jdk-oci
           BUILD_ARGS: |
-            BASE_VERSION=local
             JAVA_VERSION=${{ matrix.java-version }}
+            GALAXIO_CLI_VERSION=${{ env.GALAXIO_CLI_VERSION }}
+            GALAXIO_CLI_CHECKSUM=${{ env.GALAXIO_CLI_CHECKSUM }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
@@ -175,17 +236,23 @@ jobs:
         env:
           TOOL: ${{ matrix.tool }}
           JAVA_VERSION: ${{ matrix.java-version }}
+          IMAGE_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
           {
             echo "JAVA_VERSION=${JAVA_VERSION}"
+            echo "IMAGE_REVISION=${IMAGE_REVISION}"
+            echo "IMAGE_CREATED=${IMAGE_CREATED}"
             case "${TOOL}" in
               sbt)
                 echo "SBT_VERSION=${SBT_VERSION}"
+                echo "SCALA_VERSION=${SCALA_VERSION}"
+                echo "SCALA_CHECKSUM=${SCALA_CHECKSUM}"
                 echo "GATLING_VERSION=${GATLING_VERSION}"
                 echo "GATLING_SBT_VERSION=${GATLING_SBT_VERSION}"
                 echo "PICATINNY_VERSION=${PICATINNY_VERSION}"
                 echo "GALAXIO_CLI_VERSION=${GALAXIO_CLI_VERSION}"
+                echo "GALAXIO_CLI_CHECKSUM=${GALAXIO_CLI_CHECKSUM}"
                 ;;
               maven)
                 echo "MAVEN_VERSION=${MAVEN_VERSION}"
@@ -255,13 +322,16 @@ jobs:
             BUILDER_VERSION=${{ matrix.java-version }}-local
             BUILDER_TOOL=${{ matrix.tool }}
             BUILDER_REF=builder
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
       - name: Runtime smoke test
         env:
           IMAGE: galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local
-        run: tests/test_runtime_smoke.sh "${IMAGE}"
+          JAVA_VERSION: ${{ matrix.java-version }}
+        run: tests/test_runtime_smoke.sh "${IMAGE}" "${JAVA_VERSION}"
 
       - name: Run Gatling BasicSimulation smoke test
         env:
@@ -282,6 +352,8 @@ jobs:
             RUNTIME_IMAGE=galaxioteam/gatling-${{ matrix.tool }}-runtime
             RUNTIME_VERSION=${{ matrix.java-version }}-local
             RUNTIME_REF=runtime
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
@@ -294,6 +366,7 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release_version }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           BASE_JDK_VERSION: ${{ inputs.base_jdk_version }}
+          IMAGE_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
           image_tags="${JAVA_VERSION}-${RELEASE_VERSION}"$'\n'"${JAVA_VERSION}-${RELEASE_TAG}"
@@ -322,7 +395,7 @@ jobs:
             CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-runtime-${JAVA_VERSION}" \
             PUSH_IMAGE="true" \
             CACHE_EXPORT="false" \
-            BUILD_ARGS=$'BUILDER_IMAGE=galaxioteam/gatling-'"${TOOL}"$'-builder\nBUILDER_VERSION='"${JAVA_VERSION}-${RELEASE_VERSION}"$'\nBUILDER_TOOL='"${TOOL}" \
+            BUILD_ARGS=$'BUILDER_IMAGE=galaxioteam/gatling-'"${TOOL}"$'-builder\nBUILDER_VERSION='"${JAVA_VERSION}-${RELEASE_VERSION}"$'\nBUILDER_TOOL='"${TOOL}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}" \
             CONTEXT_DIR="." \
             ./.github/scripts/buildkit-build.sh
 
@@ -332,12 +405,13 @@ jobs:
             CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-debug-${JAVA_VERSION}" \
             PUSH_IMAGE="true" \
             CACHE_EXPORT="false" \
-            BUILD_ARGS=$'RUNTIME_IMAGE=galaxioteam/gatling-'"${TOOL}"$'-runtime\nRUNTIME_VERSION='"${JAVA_VERSION}-${RELEASE_VERSION}" \
+            BUILD_ARGS=$'RUNTIME_IMAGE=galaxioteam/gatling-'"${TOOL}"$'-runtime\nRUNTIME_VERSION='"${JAVA_VERSION}-${RELEASE_VERSION}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}" \
             CONTEXT_DIR="." \
             ./.github/scripts/buildkit-build.sh
 
   build-agent-runner:
     name: Build agent images (${{ matrix.arch }})
+    needs: [preflight]
     if: ${{ inputs.agent_runner || inputs.agent_builder }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -355,8 +429,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Load versions
-        run: grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
+      - name: Load versions and OCI metadata
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -393,6 +470,9 @@ jobs:
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: ${{ inputs.cache_export && inputs.agent_runner }}
           OCI_LAYOUT_DIR: ${{ runner.temp }}/agent-runner-oci
+          BUILD_ARGS: |
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
@@ -405,7 +485,10 @@ jobs:
           CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-builder-${{ matrix.arch }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: ${{ inputs.cache_export }}
-          BUILD_ARGS: RUNNER_IMAGE=agent-runner
+          BUILD_ARGS: |
+            RUNNER_IMAGE=agent-runner
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           OCI_CONTEXT: agent-runner=${{ runner.temp }}/agent-runner-oci
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
@@ -419,6 +502,9 @@ jobs:
           CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
           PUSH_IMAGE: ${{ inputs.push_images }}
           CACHE_EXPORT: ${{ inputs.cache_export }}
+          BUILD_ARGS: |
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 

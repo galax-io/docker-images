@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_VERSION=21
-ARG BASE_VERSION=latest
+ARG BASE_VERSION
 ARG BASE_IMAGE=galaxioteam/base-jdk
 ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
 ARG SBT_VERSION=1.13.2
@@ -18,7 +18,7 @@ ARG GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35
 # Warmup: official sbt image (has JDK + sbt + scala + bash + curl)
 # Uses `galaxio template init` with all plugins (kafka, jdbc, amqp) enabled
 # to warm the real dependency graph into Coursier cache
-FROM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_${SBT_VERSION}_${SCALA_VERSION} AS warmup
+FROM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_1.13.2_2.13.18@sha256:cba0b9a677b76c3005cfc88365b017ddd48284ac7ea1962e2770f03d94cbf46c AS warmup
 
 ARG SBT_VERSION
 ARG SCALA_VERSION
@@ -78,10 +78,16 @@ RUN chmod +x /home/sbtuser/sbt-warmup.sh && \
 
 FROM ${BASE_REF}
 
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
+
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"
 LABEL org.opencontainers.image.title="galaxioteam/gatling-sbt-builder"
 LABEL org.opencontainers.image.description="Builder image for Gatling Scala/SBT projects with warmed Coursier and SBT caches."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
 # sbt + scala binaries from warmup stage
 COPY --from=warmup --link /usr/share/sbt/ /usr/share/sbt/

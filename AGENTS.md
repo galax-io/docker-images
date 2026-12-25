@@ -16,7 +16,7 @@ Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; Git
 
 ```bash
 # hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt shellcheck hadolint); the hook runs lefthook.yml, CI checks the same
-# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_spdx_headers,detect_scope,integration_commands,pull_request_build,run_gatling_simulation,sbt_warmup}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
+# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_inputs,check_spdx_headers,detect_scope,integration_commands,pull_request_build,run_gatling_simulation,runtime_smoke_unit,sbt_warmup}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
 # build         scripts/build-agent-runner.sh, then scripts/build-agent-builder.sh
 # smoke         tests/test_runtime_smoke.sh <image>
 # integration   tests/test_integration.sh <image> [image-type]
@@ -96,5 +96,6 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - Strip docs, man and locale in final stages; leave no JDK `src.zip`, `demo` or `man` in an image
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
-- Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env`
+- Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env` (`bash .github/scripts/check-inputs.sh` verifies sync and digests)
+- Required CI build-args: `JAVA_VERSION`, `BASE_VERSION`, `GALAXIO_CLI_VERSION`, `GALAXIO_CLI_CHECKSUM`, `SBT_VERSION`, `SCALA_VERSION`, `SCALA_CHECKSUM`, `GATLING_VERSION`, `GATLING_SBT_VERSION`, `PICATINNY_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`, `BUILDER_IMAGE`, `BUILDER_VERSION`, `BUILDER_TOOL`, `RUNTIME_IMAGE`, `RUNTIME_VERSION`, `IMAGE_REVISION`, `IMAGE_CREATED`
 - CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`; local builds of the agent images are `scripts/build-agent-runner.sh` and `scripts/build-agent-builder.sh`

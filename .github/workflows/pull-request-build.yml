@@ -69,10 +69,13 @@ jobs:
             tests/test_build_agent_builder.sh \
             tests/test_build_agent_runner.sh \
             tests/test_buildkit_build.sh \
+            tests/test_check_inputs.sh \
+            tests/test_check_spdx_headers.sh \
             tests/test_detect_scope.sh \
             tests/test_integration_commands.sh \
             tests/test_pull_request_build.sh \
             tests/test_run_gatling_simulation.sh \
+            tests/test_runtime_smoke_unit.sh \
             tests/test_sbt_warmup.sh \
             scripts/*_test.sh \
             .githooks/*_test.sh; do
@@ -80,6 +83,7 @@ jobs:
             bash "${t}" || rc=1
           done
           bash .github/scripts/check-spdx-headers.sh || rc=1
+          bash .github/scripts/check-inputs.sh || rc=1
           exit "${rc}"
 
   images:

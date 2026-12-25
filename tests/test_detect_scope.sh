@@ -204,6 +204,18 @@ assert_scope "${out}" "versions.env SBT_VERSION" false '["sbt"]' true false fals
 base="${head}"
 (
   cd "${repo}"
+  sed 's/^SCALA_VERSION=.*/SCALA_VERSION=2.13.19/' .github/versions.env >.github/versions.env.tmp
+  mv .github/versions.env.tmp .github/versions.env
+  GIT_CONFIG_GLOBAL=/dev/null git add .github/versions.env
+  GIT_CONFIG_GLOBAL=/dev/null git commit -m "bump scala" >/dev/null
+)
+head="$(head_sha "${repo}")"
+run_detect "${repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
+assert_scope "${out}" "versions.env SCALA_VERSION" false '["sbt"]' true false false
+
+base="${head}"
+(
+  cd "${repo}"
   sed 's/^BUILDKIT_VERSION=.*/BUILDKIT_VERSION=v0.31.0/' .github/versions.env >.github/versions.env.tmp
   mv .github/versions.env.tmp .github/versions.env
   GIT_CONFIG_GLOBAL=/dev/null git add .github/versions.env

@@ -49,7 +49,7 @@ tells users to run with dropped capabilities and no privilege escalation.
 - Upstream base images MUST be named with an explicit version tag. `latest` MUST NOT be used as a
   parent at all, neither for an external image nor in this repository's own chain: a chain argument
   (`BASE_VERSION`, `BUILDER_VERSION`, `RUNTIME_VERSION`) has no default of `latest`, and a build
-  without an explicit version fails. Defaults of `latest` that exist today are a deviation to remove.
+  without an explicit version fails.
 
 Rationale: a silent upstream change or a half-applied bump produces images that differ between PR
 and release builds.
@@ -185,4 +185,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 5.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25
+**Version**: 5.0.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25

@@ -9,14 +9,20 @@
 
 ARG BUILDER_IMAGE=galaxioteam/gatling-sbt-builder
 ARG BUILDER_TOOL=sbt
-ARG BUILDER_VERSION=latest
+ARG BUILDER_VERSION
 ARG BUILDER_REF=${BUILDER_IMAGE}:${BUILDER_VERSION}
 
 FROM ${BUILDER_REF}
 
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
+
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"
 LABEL org.opencontainers.image.description="Gatling runtime image. Inherits warmed build tool caches from builder."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
 ARG BUILDER_TOOL
 

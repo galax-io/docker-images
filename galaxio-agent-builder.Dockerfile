@@ -267,9 +267,15 @@ EOF
 
 FROM ${RUNNER_IMAGE}
 
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
+
 LABEL maintainer="Galaxio Team"
 LABEL org.opencontainers.image.title="galaxioteam/galaxio-agent-builder"
 LABEL org.opencontainers.image.description="Sandbox image of an agent call that builds: the Galaxio agent runner with Java, Go, TypeScript, Python, shell, OpenTofu, yq and jv toolchains."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
 # A C toolchain (cgo, native modules) and the programs a build's scripts take for granted, from the base's packages.
 USER root

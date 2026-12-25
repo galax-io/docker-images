@@ -97,9 +97,15 @@ EOF
 
 FROM ${BASE}
 
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
+
 LABEL maintainer="Galaxio Team"
 LABEL org.opencontainers.image.title="galaxioteam/galaxio-agent-runner"
 LABEL org.opencontainers.image.description="Sandbox image of an agent call in the Galaxio SDLC: git, gh, Claude Code, Codex and agy."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
 # git and gh from the base's packages. The user is nonroot, in no group but its own: the base's user 1000 is in `sudo`
 # and others.

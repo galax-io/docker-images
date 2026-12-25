@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Smoke test for gatling-runtime container images.
-# Usage: tests/test_runtime_smoke.sh <image>
-# Verifies: non-root UID (65532), build tool reachability, entrypoint resolution.
+# Usage: tests/test_runtime_smoke.sh <image> [expected-java-major]
+# Verifies: non-root UID (65532), build tool reachability, entrypoint resolution, and optional Java version.
 
 set -euo pipefail
 
 IMAGE="${1:-${IMAGE:-}}"
+EXPECTED_JAVA_VERSION="${2:-${EXPECTED_JAVA_VERSION:-}}"
 if [[ -z "$IMAGE" ]]; then
-  echo "Usage: $0 <image>" >&2
+  echo "Usage: $0 <image> [expected-java-major]" >&2
   exit 1
 fi
 
@@ -60,6 +61,16 @@ if docker run --rm "$IMAGE" "exit 0" >/dev/null 2>&1; then
   pass "entrypoint resolves"
 else
   fail "entrypoint did not resolve cleanly"
+fi
+
+# Test 4 (optional): Java major version matches build-arg JAVA_VERSION
+if [[ -n "$EXPECTED_JAVA_VERSION" ]]; then
+  JAVA_VER_LINE=$(docker run --rm "$IMAGE" "java --version" 2>&1 | head -n 1 || true)
+  if [[ "$JAVA_VER_LINE" =~ (^|[[:space:]])${EXPECTED_JAVA_VERSION}(\.|-|$) ]]; then
+    pass "java version matches ${EXPECTED_JAVA_VERSION} (${JAVA_VER_LINE})"
+  else
+    fail "expected java major ${EXPECTED_JAVA_VERSION}, got: ${JAVA_VER_LINE}"
+  fi
 fi
 
 echo ""

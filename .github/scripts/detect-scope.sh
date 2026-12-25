@@ -106,7 +106,7 @@ apply_versions_env_diff() {
           GATLING_VERSION)
             enable_gatling_all
             ;;
-          SBT_VERSION | GATLING_SBT_VERSION | PICATINNY_VERSION)
+          SBT_VERSION | SCALA_VERSION | SCALA_CHECKSUM | GATLING_SBT_VERSION | PICATINNY_VERSION)
             sbt="true"
             ;;
           MAVEN_VERSION)

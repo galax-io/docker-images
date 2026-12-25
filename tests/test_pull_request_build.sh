@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 
-# A pull request writes nothing to Docker Hub: only a run of pull-request-build.yml started by hand pushes.
+# A pull request writes nothing to Docker Hub: only a run of pull-request-build.yml started by hand pushes. Both it and
+# build.yml build the Gatling chain and nothing of the former agent images.
+# Usage: tests/test_pull_request_build.sh [PULL_REQUEST_WORKFLOW [RELEASE_WORKFLOW]]
 
 set -euo pipefail
 
 REPO_ROOT="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
 WORKFLOW="${1:-${REPO_ROOT}/.github/workflows/pull-request-build.yml}"
+RELEASE_WORKFLOW="${2:-${REPO_ROOT}/.github/workflows/build.yml}"
 BY_HAND="github.event_name == 'workflow_dispatch'"
 
 fail() {
@@ -13,8 +16,8 @@ fail() {
   exit 1
 }
 
-jobs_of() {
-  awk '/^jobs:/ { in_jobs = 1; next } in_jobs && /^  [a-z][a-z0-9-]*:$/ { sub(/:$/, ""); sub(/^  /, ""); print }' "${WORKFLOW}"
+jobs_of() { # workflow file
+  awk '/^jobs:/ { in_jobs = 1; next } in_jobs && /^  [a-z][a-z0-9-]*:$/ { sub(/:$/, ""); sub(/^  /, ""); print }' "$1"
 }
 
 block_of() {
@@ -35,12 +38,10 @@ count() {
 }
 
 checked=0
-built=''
-for job in $(jobs_of); do
+for job in $(jobs_of "${WORKFLOW}"); do
   runs_on_a_pull_request "${job}" || continue
   block="$(block_of "${job}")"
   checked=$((checked + 1))
-  built+="${block}"$'\n'
 
   builds="$(count 'run: ./.github/scripts/buildkit-build.sh' "${block}")"
   for variable in PUSH_IMAGE CACHE_EXPORT; do
@@ -65,10 +66,19 @@ done
 [[ "${checked}" -gt 0 ]] || fail 'found no job that runs on a pull request'
 printf 'PASS: a pull request writes nothing to Docker Hub (%s jobs checked)\n' "${checked}"
 
-for image in galaxio-agent-runner galaxio-agent-builder; do
-  grep -qxF "          DOCKERFILE_PATH: ${image}.Dockerfile" <<<"${built}" || fail "expected a pull request to build ${image}"
+for workflow in "${WORKFLOW}" "${RELEASE_WORKFLOW}"; do
+  for job in build-jdk build-gatling-chain integration-tests; do
+    grep -qxF "${job}" <<<"$(jobs_of "${workflow}")" || fail "${workflow##*/}: expected the job ${job} of the Gatling chain"
+  done
 done
-printf 'PASS: a pull request builds the agent runner and the agent builder\n'
+printf 'PASS: both workflows build and test the Gatling chain\n'
 
 grep -qxF '  workflow_dispatch:' "${WORKFLOW}" || fail 'expected the workflow to start by hand'
 printf 'PASS: the workflow still starts by hand, and then pushes\n'
+
+for workflow in "${WORKFLOW}" "${RELEASE_WORKFLOW}"; do
+  if found="$(grep -nE 'galaxio-agent|agent[-_ ]runner|agent-java|BUILDKIT_CHECKSUM_ARM64' "${workflow}")"; then
+    fail "${workflow##*/}: still names the former agent images: ${found%%$'\n'*}"
+  fi
+done
+printf 'PASS: neither workflow names the former agent images\n'

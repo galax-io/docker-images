@@ -4,7 +4,7 @@ Docker images for Galaxio Gatling load testing and for the SDLC's agent calls, p
 
 ## Role
 
-Maintainer of the images: the Gatling chain, the agent runner and builder, and the workflows that build and publish them.
+Maintainer of the images: the Gatling chain, and the workflows that build and publish them.
 
 The principles of this repository are in `.specify/memory/constitution.md`.
 
@@ -12,22 +12,9 @@ The principles of this repository are in `.specify/memory/constitution.md`.
 
 Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; GitHub Actions workflows. Gatling on sbt, Maven and Gradle, Java 17 and 21; `galaxio-cli` for the sbt warmup. Versions are the `ARG` defaults of the Dockerfiles and the `env:` blocks of the build workflows.
 
-## Commands
-
-```bash
-# hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt shellcheck hadolint); the hook runs lefthook.yml, CI checks the same
-# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_spdx_headers,integration_commands,pull_request_build,run_gatling_simulation,sbt_warmup}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
-# build         scripts/build-agent-runner.sh, then scripts/build-agent-builder.sh
-# smoke         tests/test_runtime_smoke.sh <image>
-# integration   tests/test_integration.sh <image> [image-type]
-# simulation    tests/run_gatling_simulation.sh <runtime image> <sbt|maven|gradle>
-```
-
-A change is done when the tests above pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The `# release-check` lines are what the release checks besides: run one when the change touches what it checks.
-
 ## Structure
 
-`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `galaxio-agent-runner.Dockerfile`, `galaxio-agent-builder.Dockerfile` -> the agent images; `resources/` -> files the builds copy in (sbt warmup, `java` wrapper); `.github/scripts/` -> the BuildKit helper and the SPDX check; `.github/workflows/` -> builds, release and checks; `scripts/` -> local builds of the agent images, the checks of the rules files and of the Spec Kit kit, the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
+`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `resources/` -> files the builds copy in (sbt warmup); `.github/scripts/` -> the BuildKit helper and the SPDX check; `.github/workflows/` -> builds, release and checks; `scripts/` -> the checks of the rules files and of the Spec Kit kit, the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
 
 ## Architecture
 
@@ -38,9 +25,7 @@ prepare-release → build-jdk [17, 21] → build-chains [sbt, maven, gradle] × 
                                          each chain: builder → runtime → debug
 ```
 
-The agent runner builds beside the chain, once per platform (amd64, arm64); a release joins the two under its version tags, a plain push publishes nothing of it.
-
-`pull-request-build.yml` builds base-jdk, the agent runner and the agent builder and writes nothing to Docker Hub; the Gatling chain and its smoke tests run only when the workflow is started by hand, which pushes SHA tags.
+`pull-request-build.yml` builds base-jdk and writes nothing to Docker Hub; the Gatling chain and its smoke tests run only when the workflow is started by hand, which pushes SHA tags.
 
 ## Test Model
 
@@ -48,11 +33,13 @@ The test rules are the constitution's Principle VII; this is how each layer runs
 
 | Layer | What it covers | Run |
 |---|---|---|
-| script | hermetic bash suites with stubbed binaries: local builds, BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook | the `# test` line |
-| image build | the last `RUN` of each Dockerfile proves its tools | `scripts/build-agent-runner.sh`, `scripts/build-agent-builder.sh`; the build workflows |
+| script | hermetic bash suites with stubbed binaries: BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook | the tests of `.ai-sdlc/verification.yaml` |
+| image build | the last `RUN` of each Dockerfile proves its tools | the build workflows |
 | runtime smoke | a runtime image: UID 65532, build tool, entrypoint | `tests/test_runtime_smoke.sh <image>`; the build workflows |
 | integration | a pulled image of any role | `tests/test_integration.sh <image> [image-type]` |
 | simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed | `tests/run_gatling_simulation.sh <image> <tool>`; `build.yml`; `pull-request-build.yml` started by hand |
+
+A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The file is the one place of the commands: they are not repeated here; those that need an image are in `README.md`, "How to test an image".
 
 ## Boundaries
 
@@ -66,7 +53,7 @@ The test rules are the constitution's Principle VII; this is how each layer runs
 
 The maintainer releases from `galax-io/galaxio-sdlc-backlog`. This repository has no `release-build.yml`, so `scripts/release-build.sh <milestone>` gives it no version; `scripts/release.sh docker-images [vX.Y.Z]` tags it, and the pushed tag starts `build.yml`.
 
-What a release publishes: the images and tags under `galaxioteam/` on Docker Hub (not the agent builder) and a GitHub Release; its notes come from `mikepenz/release-changelog-builder-action` (`.github/changelog/release-changelog-builder.json`). A push to `main` cuts no release, but moves the `<java>` tags of the Gatling images.
+What a release publishes: the images and tags under `galaxioteam/` on Docker Hub and a GitHub Release; its notes come from `mikepenz/release-changelog-builder-action` (`.github/changelog/release-changelog-builder.json`). A push to `main` cuts no release, but moves the `<java>` tags of the Gatling images.
 
 ## Image Hierarchy
 
@@ -82,10 +69,6 @@ debian:bookworm-slim             (java.Dockerfile adds the JDK and a checksum-ve
 
 The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm-slim`; `galaxioteam/galaxio` is not a parent of any image here. Builders warm dependency caches (Coursier/.sbt, .m2, .gradle) so containers don't re-download at runtime.
 
-`galaxioteam/galaxio-agent-runner` (`galaxio-agent-runner.Dockerfile`) stands outside the chain (constitution, Principle VIII): the sandbox image of an agent call, built from a digest-pinned Ubuntu with `git`, `gh`, Claude Code, Codex and agy, no Java. Its CLI versions and checksums live in that file alone and move with the versions the orchestrator runs. Build it here with `scripts/build-agent-runner.sh`.
-
-`galaxioteam/galaxio-agent-builder` (`galaxio-agent-builder.Dockerfile`) is the runner with the repositories' base toolchains (Java, Go, TypeScript, Python, shell; README lists them), each pinned and checksummed in that file, and a `java` that makes a sandbox's JVM trust the proxy, use `HOME` and listen on IPv4 (`resources/agent-java.sh`). Build it with `scripts/build-agent-builder.sh` after the runner. The release workflow does not publish it.
-
 ## Conventions
 
 - Docker skills: `docker-syntax-dockerfile`, `docker-syntax-buildkit`, `docker-syntax-multistage`, `docker-impl-build-optimization`, `docker-impl-cicd`, `docker-errors-build`
@@ -97,4 +80,4 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
 - Version bumps: update Dockerfile `ARG` defaults + `env:` blocks in both `build.yml` and `pull-request-build.yml`
-- CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`; local builds of the agent images are `scripts/build-agent-runner.sh` and `scripts/build-agent-builder.sh`
+- CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`

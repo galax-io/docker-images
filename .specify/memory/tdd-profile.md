@@ -18,7 +18,7 @@ stacks:
     contract: null
     test_glob: "{tests/test_*.sh,scripts/*_test.sh}"
     exemplar:
-      unit: tests/test_build_agent_runner.sh
+      unit: tests/test_buildkit_build.sh
       acceptance: tests/test_pull_request_build.sh
     helpers: []
 verified: [file]
@@ -33,7 +33,7 @@ suite_seconds: 5
 - Tests are standalone bash/POSIX shell scripts: `tests/test_*.sh` for repository scripts, workflows, and image checks, and `scripts/check-speckit_test.sh` for the Spec Kit manifest checker.
 - Hermetic script tests build an isolated `mktemp -d` workspace with `trap 'rm -rf "$tmpdir"' EXIT INT TERM`, stub external binaries (`docker`, `buildctl`, `galaxio`, `sbt`) under `${tmpdir}/mockbin` on `PATH`, assert exact arguments/files/exit codes via local `fail`/`assert_*` helpers, and print `PASS:`/`✓` lines.
 - All shell scripts use `set -euo pipefail` (or `set -eu` for POSIX `sh` such as `tests/test_sbt_warmup.sh`), pass `shellcheck --severity=warning`, and follow `shfmt -i 2 -ci`.
-- Exemplars to imitate: `tests/test_build_agent_runner.sh` for mocked-CLI unit tests, `tests/test_pull_request_build.sh` for workflow/contract acceptance assertions.
+- Exemplars to imitate: `tests/test_buildkit_build.sh` for mocked-CLI unit tests, `tests/test_pull_request_build.sh` for workflow/contract acceptance assertions.
 
 ## Notes and constraints
 
@@ -42,8 +42,8 @@ suite_seconds: 5
 - **Environment-blocked hermetic test:**
   - `tests/test_buildkit_build.sh` is **environment-blocked** on non-root macOS because `.github/scripts/buildkit-build.sh` invokes `sudo -E "${buildkitd_cmd[@]}"` whenever `id -u` is non-zero and `sudo` is on `PATH`, blocking for an interactive password prompt (`Password:`).
 - **Passing hermetic tests (`file` verified, ~5s combined):**
-  - `bash tests/test_build_agent_builder.sh` (9 passed)
-  - `bash tests/test_build_agent_runner.sh` (3 passed)
+  - `bash tests/test_verify_image.sh` (9 passed)
+  - `bash tests/test_buildkit_build.sh` (12 passed)
   - `bash tests/test_pull_request_build.sh` (3 passed)
   - `bash tests/test_sbt_warmup.sh` (4 passed)
   - `bash scripts/check-speckit_test.sh` (25 passed, 0 failed)

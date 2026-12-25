@@ -227,6 +227,41 @@ assert_file_contains "${sudo_log}" "-E ${mockbin}/buildkitd"
 assert_file_contains "${sudo_log}" "kill "
 printf 'PASS: buildkit helper stops sudo-launched buildkitd with sudo kill\n'
 
+# METADATA_FILE passes --metadata-file to the primary buildctl build call.
+meta_file="${tmpdir}/metadata.json"
+unpublished METADATA_FILE="${meta_file}"
+assert_file_contains "${args_file}" "--metadata-file"
+assert_file_contains "${args_file}" "${meta_file}"
+printf 'PASS: buildkit helper passes --metadata-file for METADATA_FILE\n'
+
+# METRICS_FILE passes --progress=plain and parses DURATION_SECONDS, TOTAL_STEPS, CACHED_STEPS, CACHE_HIT_PCT.
+cat >"${mockbin}/buildctl" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "${log_file}"
+if [[ "\${1:-}" == "--addr" && "\${3:-}" == "debug" && "\${4:-}" == "workers" ]]; then
+  exit 0
+fi
+printf '%s\n' "\$@" > "${args_file}"
+if [[ -n "\${MOCK_BUILDCTL_STDERR:-}" ]]; then
+  printf '%s\n' "\${MOCK_BUILDCTL_STDERR}" >&2
+fi
+if [[ "\${MOCK_BUILDCTL_FAIL:-false}" == "true" ]]; then
+  exit 42
+fi
+EOF
+chmod +x "${mockbin}/buildctl"
+
+metrics_file="${tmpdir}/metrics.env"
+mock_stderr=$'#1 [internal] load build definition from Dockerfile\n#1 DONE 0.0s\n#2 [internal] load metadata for docker.io/library/debian\n#2 CACHED\n#3 [1/4] FROM debian\n#3 DONE 0.1s\n#4 [2/4] RUN apt-get update\n#4 CACHED\n#5 [3/4] COPY foo /bar\n#5 CACHED\n#6 [4/4] RUN echo ok\n#6 DONE 0.2s'
+unpublished METRICS_FILE="${metrics_file}" MOCK_BUILDCTL_STDERR="${mock_stderr}"
+assert_file_contains "${args_file}" "--progress=plain"
+assert_file_contains "${metrics_file}" "TOTAL_STEPS=4"
+assert_file_contains "${metrics_file}" "CACHED_STEPS=2"
+assert_file_contains "${metrics_file}" "CACHE_HIT_PCT=50"
+grep -qE '^DURATION_SECONDS=[0-9]+$' "${metrics_file}" || fail "expected integer DURATION_SECONDS in ${metrics_file}"
+printf 'PASS: buildkit helper records duration and cache hit metrics for METRICS_FILE\n'
+
 spdx_header='# SPDX-License-Identifier: Apache-2.0'
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "expected the shebang of ${SCRIPT} to stay on line 1"
 [[ "$(sed -n 2p "${SCRIPT}")" == "${spdx_header}" ]] || fail "expected '${spdx_header}' on line 2 of ${SCRIPT}"

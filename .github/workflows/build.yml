@@ -22,7 +22,6 @@ jobs:
       jdk: ${{ steps.scope.outputs.jdk }}
       gatling_tools: ${{ steps.scope.outputs.gatling_tools }}
       gatling_any: ${{ steps.scope.outputs.gatling_any }}
-      agent_runner: ${{ steps.scope.outputs.agent_runner }}
       last_tag: ${{ steps.scope.outputs.last_tag }}
       release_tag: ${{ steps.scope.outputs.release_tag }}
       release_version: ${{ steps.scope.outputs.release_version }}
@@ -53,25 +52,24 @@ jobs:
   images:
     name: Build Images
     needs: [prepare]
-    if: ${{ needs.prepare.outputs.jdk == 'true' || needs.prepare.outputs.gatling_any == 'true' || needs.prepare.outputs.agent_runner == 'true' }}
+    if: ${{ needs.prepare.outputs.jdk == 'true' || needs.prepare.outputs.gatling_any == 'true' }}
     permissions:
       contents: read
       packages: write
+      security-events: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/_build-images.yml
     with:
       jdk: ${{ needs.prepare.outputs.jdk == 'true' }}
       gatling_tools: ${{ needs.prepare.outputs.gatling_tools }}
       gatling_any: ${{ needs.prepare.outputs.gatling_any == 'true' }}
-      agent_runner: ${{ needs.prepare.outputs.agent_runner == 'true' }}
-      agent_builder: false
       push_images: ${{ startsWith(github.ref, 'refs/tags/') }}
       cache_export: true
       release_version: ${{ needs.prepare.outputs.release_version }}
       release_tag: ${{ needs.prepare.outputs.release_tag }}
       base_jdk_version: ${{ needs.prepare.outputs.base_jdk_version }}
-    secrets:
-      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+    secrets: inherit
 
   changelog:
     name: Generate Changelog
@@ -112,7 +110,6 @@ jobs:
           JDK: ${{ needs.prepare.outputs.jdk }}
           GATLING_TOOLS: ${{ needs.prepare.outputs.gatling_tools }}
           GATLING_ANY: ${{ needs.prepare.outputs.gatling_any }}
-          AGENT_RUNNER: ${{ needs.prepare.outputs.agent_runner }}
         run: |
           set -euo pipefail
           body="${RUNNER_TEMP}/release-body.md"
@@ -137,16 +134,7 @@ jobs:
             } >>"${body}"
           fi
 
-          if [[ "${AGENT_RUNNER}" == "true" ]]; then
-            {
-              echo ""
-              echo "## Agent runner"
-              echo ""
-              echo "\`galaxioteam/galaxio-agent-runner:${VERSION}\` (linux/amd64, linux/arm64)"
-            } >>"${body}"
-          fi
-
-          if [[ "${JDK}" != "true" && "${GATLING_ANY}" != "true" && "${AGENT_RUNNER}" != "true" ]]; then
+          if [[ "${JDK}" != "true" && "${GATLING_ANY}" != "true" ]]; then
             {
               echo ""
               echo "No images changed since \`${LAST_TAG}\`; no new images were published."

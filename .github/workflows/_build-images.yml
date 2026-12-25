@@ -15,15 +15,6 @@ on:
         description: Whether gatling_tools is non-empty.
         type: boolean
         required: true
-      agent_runner:
-        description: Build galaxio-agent-runner images.
-        type: boolean
-        required: true
-      agent_builder:
-        description: Build galaxio-agent-builder images locally (never published).
-        type: boolean
-        required: false
-        default: false
       push_images:
         description: Push built images to Docker Hub (true only on v* release tags).
         type: boolean
@@ -49,14 +40,11 @@ on:
         type: string
         required: false
         default: ''
-    secrets:
-      DOCKER_USERNAME:
-        required: false
-      DOCKER_PASSWORD:
-        required: false
 
-# No job-level permissions here so callers keep exact least privilege
-# (packages: read in pull-request-build.yml, packages: write in build.yml).
+# No permissions here so callers keep exact least privilege:
+# - pull-request-build.yml: contents: read, packages: read, security-events: write (no Docker Hub secrets)
+# - build.yml: contents: read, packages: write, security-events: write, id-token: write, attestations: write + secrets: inherit
+# Only dedicated publish-* jobs attach `environment: production` and log into Docker Hub.
 
 jobs:
   preflight:
@@ -93,8 +81,6 @@ jobs:
           bash .github/scripts/check-spdx-headers.sh
           rc=0
           for t in \
-            tests/test_build_agent_builder.sh \
-            tests/test_build_agent_runner.sh \
             tests/test_buildkit_build.sh \
             tests/test_check_inputs.sh \
             tests/test_check_spdx_headers.sh \
@@ -104,6 +90,7 @@ jobs:
             tests/test_run_gatling_simulation.sh \
             tests/test_runtime_smoke_unit.sh \
             tests/test_sbt_warmup.sh \
+            tests/test_verify_image.sh \
             scripts/*_test.sh \
             .githooks/*_test.sh; do
             echo "==> ${t}"
@@ -130,8 +117,13 @@ jobs:
       - name: Load versions and OCI metadata
         run: |
           set -euo pipefail
-          grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
-          echo "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >>"${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
+          if [[ "${{ github.event_name }}" != "pull_request" || "${{ github.event.pull_request.head.repo.full_name }}" == "${{ github.repository }}" ]]; then
+            echo "UPLOAD_SARIF=true" >>"${GITHUB_ENV}"
+          else
+            echo "UPLOAD_SARIF=false" >>"${GITHUB_ENV}"
+          fi
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -143,35 +135,43 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Log in to Docker Hub
-        if: ${{ inputs.push_images }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Build base-jdk
+      - name: Build base-jdk locally
         env:
           JAVA_VERSION: ${{ matrix.java-version }}
-          PUSH_IMAGE: ${{ inputs.push_images }}
           CACHE_EXPORT: ${{ inputs.cache_export }}
-          RELEASE_VERSION: ${{ inputs.release_version }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
           IMAGE_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "${PUSH_IMAGE}" == "true" ]]; then
-            image_tags="${JAVA_VERSION}-${RELEASE_VERSION}"$'\n'"${JAVA_VERSION}-${RELEASE_TAG}"
-          else
-            image_tags="${JAVA_VERSION}-local"
-          fi
           export IMAGE_NAME="galaxioteam/base-jdk"
-          export IMAGE_TAGS="${image_tags}"
+          export IMAGE_TAGS="${JAVA_VERSION}-local"
           export DOCKERFILE_PATH="java.Dockerfile"
           export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}"
+          export PUSH_IMAGE="false"
+          export DOCKER_LOAD="true"
+          export OCI_LAYOUT_DIR="${RUNNER_TEMP}/base-jdk-oci"
+          export METRICS_FILE="${RUNNER_TEMP}/base-jdk.metrics"
           export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
           export CONTEXT_DIR="."
           ./.github/scripts/buildkit-build.sh
+
+      - name: Verify base-jdk UID and budgets
+        env:
+          IMAGE_REF: galaxioteam/base-jdk:${{ matrix.java-version }}-local
+          IMAGE_ROLE: base-jdk
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/base-jdk-oci
+          BUILD_METRICS_FILE: ${{ runner.temp }}/base-jdk.metrics
+        run: ./.github/scripts/verify-image.sh
+
+      - name: Scan base-jdk with Trivy
+        uses: ./.github/actions/scan-image
+        with:
+          image-ref: galaxioteam/base-jdk:${{ matrix.java-version }}-local
+          sarif-category: base-jdk-${{ matrix.java-version }}
+          upload-sarif: ${{ env.UPLOAD_SARIF }}
+
+      - name: Remove local base-jdk image
+        if: always()
+        run: docker rmi -f "galaxioteam/base-jdk:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
 
   build-gatling-chain:
     name: Build gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }})
@@ -193,8 +193,13 @@ jobs:
       - name: Load versions and OCI metadata
         run: |
           set -euo pipefail
-          grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
-          echo "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >>"${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
+          if [[ "${{ github.event_name }}" != "pull_request" || "${{ github.event.pull_request.head.repo.full_name }}" == "${{ github.repository }}" ]]; then
+            echo "UPLOAD_SARIF=true" >>"${GITHUB_ENV}"
+          else
+            echo "UPLOAD_SARIF=false" >>"${GITHUB_ENV}"
+          fi
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -206,15 +211,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Log in to Docker Hub
-        if: ${{ inputs.push_images }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
       - name: Build base-jdk locally for chain
-        if: ${{ inputs.jdk && !inputs.push_images }}
+        if: ${{ inputs.jdk }}
         env:
           IMAGE_NAME: galaxioteam/base-jdk
           IMAGE_TAGS: ${{ matrix.java-version }}-local
@@ -222,7 +220,9 @@ jobs:
           CACHE_REF: ${{ env.CACHE_REPOSITORY }}:base-jdk-${{ matrix.java-version }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: 'false'
+          DOCKER_LOAD: ${{ (!inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt') && 'true' || 'false' }}
           OCI_LAYOUT_DIR: ${{ runner.temp }}/base-jdk-oci
+          METRICS_FILE: ${{ runner.temp }}/base-jdk.metrics
           BUILD_ARGS: |
             JAVA_VERSION=${{ matrix.java-version }}
             GALAXIO_CLI_VERSION=${{ env.GALAXIO_CLI_VERSION }}
@@ -231,6 +231,27 @@ jobs:
             IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
+
+      - name: Verify base-jdk UID and budgets (PR local chain)
+        if: ${{ inputs.jdk && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        env:
+          IMAGE_REF: galaxioteam/base-jdk:${{ matrix.java-version }}-local
+          IMAGE_ROLE: base-jdk
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/base-jdk-oci
+          BUILD_METRICS_FILE: ${{ runner.temp }}/base-jdk.metrics
+        run: ./.github/scripts/verify-image.sh
+
+      - name: Scan base-jdk with Trivy (PR local chain)
+        if: ${{ inputs.jdk && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        uses: ./.github/actions/scan-image
+        with:
+          image-ref: galaxioteam/base-jdk:${{ matrix.java-version }}-local
+          sarif-category: base-jdk-${{ matrix.java-version }}
+          upload-sarif: ${{ env.UPLOAD_SARIF }}
+
+      - name: Remove local base-jdk image (PR local chain)
+        if: ${{ always() && inputs.jdk && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        run: docker rmi -f "galaxioteam/base-jdk:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
 
       - name: Prepare tool build args
         env:
@@ -270,21 +291,16 @@ jobs:
           TOOL: ${{ matrix.tool }}
           JAVA_VERSION: ${{ matrix.java-version }}
           JDK_BUILT: ${{ inputs.jdk }}
-          PUSH_IMAGES: ${{ inputs.push_images }}
           CACHE_EXPORT: ${{ inputs.cache_export }}
-          RELEASE_VERSION: ${{ inputs.release_version }}
           BASE_JDK_VERSION: ${{ inputs.base_jdk_version }}
           BASE_OCI_DIR: ${{ runner.temp }}/base-jdk-oci
           BUILDER_OCI_DIR: ${{ runner.temp }}/builder-oci
         run: |
           set -euo pipefail
-          if [[ "${JDK_BUILT}" == "true" && "${PUSH_IMAGES}" != "true" ]]; then
+          if [[ "${JDK_BUILT}" == "true" ]]; then
             base_version="local"
             extra_args=$'BASE_REF=base-jdk'
             export OCI_CONTEXT="base-jdk=${BASE_OCI_DIR}"
-          elif [[ "${JDK_BUILT}" == "true" && "${PUSH_IMAGES}" == "true" ]]; then
-            base_version="${RELEASE_VERSION}"
-            extra_args=""
           else
             : "${BASE_JDK_VERSION:?BASE_JDK_VERSION is required when jdk is false}"
             base_version="${BASE_JDK_VERSION}"
@@ -301,10 +317,30 @@ jobs:
           export DOCKERFILE_PATH="gatling-${TOOL}-builder.Dockerfile"
           export CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-builder-${JAVA_VERSION}"
           export PUSH_IMAGE="false"
+          export DOCKER_LOAD="true"
           export OCI_LAYOUT_DIR="${BUILDER_OCI_DIR}"
+          export METRICS_FILE="${RUNNER_TEMP}/builder.metrics"
           export BUILD_ARGS="${build_args}"
           export CONTEXT_DIR="."
           ./.github/scripts/buildkit-build.sh
+
+      - name: Verify builder UID and budgets
+        env:
+          IMAGE_REF: galaxioteam/gatling-${{ matrix.tool }}-builder:${{ matrix.java-version }}-local
+          IMAGE_ROLE: gatling-${{ matrix.tool }}-builder
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/builder-oci
+          BUILD_METRICS_FILE: ${{ runner.temp }}/builder.metrics
+        run: ./.github/scripts/verify-image.sh
+
+      - name: Scan builder with Trivy
+        uses: ./.github/actions/scan-image
+        with:
+          image-ref: galaxioteam/gatling-${{ matrix.tool }}-builder:${{ matrix.java-version }}-local
+          sarif-category: gatling-${{ matrix.tool }}-builder-${{ matrix.java-version }}
+          upload-sarif: ${{ env.UPLOAD_SARIF }}
+
+      - name: Remove local builder image
+        run: docker rmi -f "galaxioteam/gatling-${{ matrix.tool }}-builder:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
 
       - name: Build and load runtime locally
         env:
@@ -317,6 +353,7 @@ jobs:
           DOCKER_LOAD: 'true'
           OCI_LAYOUT_DIR: ${{ runner.temp }}/runtime-oci
           OCI_CONTEXT: builder=${{ runner.temp }}/builder-oci
+          METRICS_FILE: ${{ runner.temp }}/runtime.metrics
           BUILD_ARGS: |
             BUILDER_IMAGE=galaxioteam/gatling-${{ matrix.tool }}-builder
             BUILDER_VERSION=${{ matrix.java-version }}-local
@@ -326,6 +363,14 @@ jobs:
             IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
+
+      - name: Verify runtime UID and budgets
+        env:
+          IMAGE_REF: galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local
+          IMAGE_ROLE: gatling-${{ matrix.tool }}-runtime
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/runtime-oci
+          BUILD_METRICS_FILE: ${{ runner.temp }}/runtime.metrics
+        run: ./.github/scripts/verify-image.sh
 
       - name: Runtime smoke test
         env:
@@ -339,6 +384,16 @@ jobs:
           TOOL: ${{ matrix.tool }}
         run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"
 
+      - name: Scan runtime with Trivy
+        uses: ./.github/actions/scan-image
+        with:
+          image-ref: galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local
+          sarif-category: gatling-${{ matrix.tool }}-runtime-${{ matrix.java-version }}
+          upload-sarif: ${{ env.UPLOAD_SARIF }}
+
+      - name: Remove local runtime image
+        run: docker rmi -f "galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
+
       - name: Build debug locally
         env:
           IMAGE_NAME: galaxioteam/gatling-${{ matrix.tool }}-debug
@@ -347,7 +402,10 @@ jobs:
           CACHE_REF: ${{ env.CACHE_REPOSITORY }}:gatling-${{ matrix.tool }}-debug-${{ matrix.java-version }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: ${{ inputs.cache_export }}
+          DOCKER_LOAD: 'true'
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/debug-oci
           OCI_CONTEXT: runtime=${{ runner.temp }}/runtime-oci
+          METRICS_FILE: ${{ runner.temp }}/debug.metrics
           BUILD_ARGS: |
             RUNTIME_IMAGE=galaxioteam/gatling-${{ matrix.tool }}-runtime
             RUNTIME_VERSION=${{ matrix.java-version }}-local
@@ -357,8 +415,139 @@ jobs:
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
-      - name: Push verified chain to Docker Hub
+      - name: Verify debug UID and budgets
+        env:
+          IMAGE_REF: galaxioteam/gatling-${{ matrix.tool }}-debug:${{ matrix.java-version }}-local
+          IMAGE_ROLE: gatling-${{ matrix.tool }}-debug
+          OCI_LAYOUT_DIR: ${{ runner.temp }}/debug-oci
+          BUILD_METRICS_FILE: ${{ runner.temp }}/debug.metrics
+        run: ./.github/scripts/verify-image.sh
+
+      - name: Scan debug with Trivy
+        uses: ./.github/actions/scan-image
+        with:
+          image-ref: galaxioteam/gatling-${{ matrix.tool }}-debug:${{ matrix.java-version }}-local
+          sarif-category: gatling-${{ matrix.tool }}-debug-${{ matrix.java-version }}
+          upload-sarif: ${{ env.UPLOAD_SARIF }}
+
+      - name: Remove local debug image
+        if: always()
+        run: docker rmi -f "galaxioteam/gatling-${{ matrix.tool }}-debug:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
+
+  publish-jdk:
+    name: Publish base-jdk ${{ matrix.java-version }}
+    needs: [build-jdk]
+    if: ${{ !cancelled() && inputs.push_images && inputs.jdk && needs.build-jdk.result == 'success' }}
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        java-version: ['17', '21']
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load versions and OCI metadata
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >>"${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
+
+      - name: Set up BuildKit
+        uses: ./.github/actions/setup-buildkit
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
         if: ${{ inputs.push_images }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Push base-jdk to Docker Hub
+        id: push
+        env:
+          JAVA_VERSION: ${{ matrix.java-version }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          IMAGE_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          meta_file="${RUNNER_TEMP}/base-jdk.metadata.json"
+          export IMAGE_NAME="galaxioteam/base-jdk"
+          export IMAGE_TAGS="${JAVA_VERSION}-${RELEASE_VERSION}"$'\n'"${JAVA_VERSION}-${RELEASE_TAG}"
+          export DOCKERFILE_PATH="java.Dockerfile"
+          export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}"
+          export PUSH_IMAGE="true"
+          export CACHE_EXPORT="false"
+          export METADATA_FILE="${meta_file}"
+          export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
+          export CONTEXT_DIR="."
+          ./.github/scripts/buildkit-build.sh
+          digest="$(jq -er '.["containerimage.digest"]' "${meta_file}")"
+          echo "digest=${digest}" >>"${GITHUB_OUTPUT}"
+
+      - name: Sign and attest base-jdk
+        uses: ./.github/actions/sign-and-attest
+        with:
+          image-name: galaxioteam/base-jdk
+          image-digest: ${{ steps.push.outputs.digest }}
+          docker-username: ${{ secrets.DOCKER_USERNAME }}
+          docker-password: ${{ secrets.DOCKER_PASSWORD }}
+
+  publish-gatling-chain:
+    name: Publish gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }})
+    needs: [build-gatling-chain, publish-jdk]
+    if: ${{ !cancelled() && inputs.push_images && inputs.gatling_any && needs.build-gatling-chain.result == 'success' && (needs.publish-jdk.result == 'success' || needs.publish-jdk.result == 'skipped') }}
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        java-version: ['17', '21']
+        tool: ${{ fromJson(inputs.gatling_any && inputs.gatling_tools || '["sbt"]') }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load versions and OCI metadata
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z0-9_]+=' .github/versions.env >>"${GITHUB_ENV}"
+          echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
+
+      - name: Set up BuildKit
+        uses: ./.github/actions/setup-buildkit
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: ${{ inputs.push_images }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Push verified chain to Docker Hub
+        id: push
         env:
           TOOL: ${{ matrix.tool }}
           JAVA_VERSION: ${{ matrix.java-version }}
@@ -377,161 +566,93 @@ jobs:
             base_version="${BASE_JDK_VERSION}"
           fi
 
-          builder_args="BASE_VERSION=${base_version}"$'\n'"$(cat "${RUNNER_TEMP}/tool-build-args.txt")"
+          {
+            echo "BASE_VERSION=${base_version}"
+            echo "JAVA_VERSION=${JAVA_VERSION}"
+            echo "IMAGE_REVISION=${IMAGE_REVISION}"
+            echo "IMAGE_CREATED=${IMAGE_CREATED}"
+            case "${TOOL}" in
+              sbt)
+                echo "SBT_VERSION=${SBT_VERSION}"
+                echo "SCALA_VERSION=${SCALA_VERSION}"
+                echo "SCALA_CHECKSUM=${SCALA_CHECKSUM}"
+                echo "GATLING_VERSION=${GATLING_VERSION}"
+                echo "GATLING_SBT_VERSION=${GATLING_SBT_VERSION}"
+                echo "PICATINNY_VERSION=${PICATINNY_VERSION}"
+                echo "GALAXIO_CLI_VERSION=${GALAXIO_CLI_VERSION}"
+                echo "GALAXIO_CLI_CHECKSUM=${GALAXIO_CLI_CHECKSUM}"
+                ;;
+              maven)
+                echo "MAVEN_VERSION=${MAVEN_VERSION}"
+                echo "GATLING_VERSION=${GATLING_VERSION}"
+                ;;
+              gradle)
+                echo "GRADLE_VERSION=${GRADLE_VERSION}"
+                echo "GATLING_VERSION=${GATLING_VERSION}"
+                ;;
+            esac
+          } >"${RUNNER_TEMP}/tool-build-args.txt"
+          builder_args="$(cat "${RUNNER_TEMP}/tool-build-args.txt")"
 
+          builder_meta="${RUNNER_TEMP}/builder.metadata.json"
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder" \
             IMAGE_TAGS="${image_tags}" \
             DOCKERFILE_PATH="gatling-${TOOL}-builder.Dockerfile" \
             CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-builder-${JAVA_VERSION}" \
             PUSH_IMAGE="true" \
             CACHE_EXPORT="false" \
+            METADATA_FILE="${builder_meta}" \
             BUILD_ARGS="${builder_args}" \
             CONTEXT_DIR="." \
             ./.github/scripts/buildkit-build.sh
+          echo "builder_digest=$(jq -er '.["containerimage.digest"]' "${builder_meta}")" >>"${GITHUB_OUTPUT}"
 
+          runtime_meta="${RUNNER_TEMP}/runtime.metadata.json"
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-runtime" \
             IMAGE_TAGS="${image_tags}" \
             DOCKERFILE_PATH="gatling-runtime.Dockerfile" \
             CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-runtime-${JAVA_VERSION}" \
             PUSH_IMAGE="true" \
             CACHE_EXPORT="false" \
+            METADATA_FILE="${runtime_meta}" \
             BUILD_ARGS=$'BUILDER_IMAGE=galaxioteam/gatling-'"${TOOL}"$'-builder\nBUILDER_VERSION='"${JAVA_VERSION}-${RELEASE_VERSION}"$'\nBUILDER_TOOL='"${TOOL}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}" \
             CONTEXT_DIR="." \
             ./.github/scripts/buildkit-build.sh
+          echo "runtime_digest=$(jq -er '.["containerimage.digest"]' "${runtime_meta}")" >>"${GITHUB_OUTPUT}"
 
+          debug_meta="${RUNNER_TEMP}/debug.metadata.json"
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-debug" \
             IMAGE_TAGS="${image_tags}" \
             DOCKERFILE_PATH="gatling-debug.Dockerfile" \
             CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-debug-${JAVA_VERSION}" \
             PUSH_IMAGE="true" \
             CACHE_EXPORT="false" \
+            METADATA_FILE="${debug_meta}" \
             BUILD_ARGS=$'RUNTIME_IMAGE=galaxioteam/gatling-'"${TOOL}"$'-runtime\nRUNTIME_VERSION='"${JAVA_VERSION}-${RELEASE_VERSION}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}" \
             CONTEXT_DIR="." \
             ./.github/scripts/buildkit-build.sh
+          echo "debug_digest=$(jq -er '.["containerimage.digest"]' "${debug_meta}")" >>"${GITHUB_OUTPUT}"
 
-  build-agent-runner:
-    name: Build agent images (${{ matrix.arch }})
-    needs: [preflight]
-    if: ${{ inputs.agent_runner || inputs.agent_builder }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Sign and attest builder
+        uses: ./.github/actions/sign-and-attest
         with:
-          persist-credentials: false
+          image-name: galaxioteam/gatling-${{ matrix.tool }}-builder
+          image-digest: ${{ steps.push.outputs.builder_digest }}
+          docker-username: ${{ secrets.DOCKER_USERNAME }}
+          docker-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Load versions and OCI metadata
-        run: |
-          set -euo pipefail
-          grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
-          echo "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
-
-      - name: Set up BuildKit
-        uses: ./.github/actions/setup-buildkit
+      - name: Sign and attest runtime
+        uses: ./.github/actions/sign-and-attest
         with:
-          arch: ${{ matrix.arch }}
+          image-name: galaxioteam/gatling-${{ matrix.tool }}-runtime
+          image-digest: ${{ steps.push.outputs.runtime_digest }}
+          docker-username: ${{ secrets.DOCKER_USERNAME }}
+          docker-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - name: Sign and attest debug
+        uses: ./.github/actions/sign-and-attest
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Validate agent publish inputs
-        if: ${{ inputs.push_images && inputs.agent_builder }}
-        run: |
-          echo "agent_builder cannot be combined with push_images=true" >&2
-          exit 1
-
-      - name: Log in to Docker Hub
-        if: ${{ inputs.push_images && inputs.agent_runner }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Build the agent runner locally for the builder
-        if: ${{ inputs.agent_builder }}
-        env:
-          IMAGE_NAME: galaxioteam/galaxio-agent-runner
-          IMAGE_TAGS: ${{ github.sha }}
-          DOCKERFILE_PATH: galaxio-agent-runner.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
-          PUSH_IMAGE: 'false'
-          CACHE_EXPORT: ${{ inputs.cache_export && inputs.agent_runner }}
-          OCI_LAYOUT_DIR: ${{ runner.temp }}/agent-runner-oci
-          BUILD_ARGS: |
-            IMAGE_REVISION=${{ github.sha }}
-            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
-          CONTEXT_DIR: .
-        run: ./.github/scripts/buildkit-build.sh
-
-      - name: Build the agent builder locally
-        if: ${{ inputs.agent_builder }}
-        env:
-          IMAGE_NAME: galaxioteam/galaxio-agent-builder
-          IMAGE_TAGS: ${{ github.sha }}
-          DOCKERFILE_PATH: galaxio-agent-builder.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-builder-${{ matrix.arch }}
-          PUSH_IMAGE: 'false'
-          CACHE_EXPORT: ${{ inputs.cache_export }}
-          BUILD_ARGS: |
-            RUNNER_IMAGE=agent-runner
-            IMAGE_REVISION=${{ github.sha }}
-            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
-          OCI_CONTEXT: agent-runner=${{ runner.temp }}/agent-runner-oci
-          CONTEXT_DIR: .
-        run: ./.github/scripts/buildkit-build.sh
-
-      - name: Build the agent runner
-        if: ${{ inputs.agent_runner && !inputs.agent_builder }}
-        env:
-          IMAGE_NAME: galaxioteam/galaxio-agent-runner
-          IMAGE_TAGS: ${{ inputs.release_version || github.sha }}-${{ matrix.arch }}
-          DOCKERFILE_PATH: galaxio-agent-runner.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
-          PUSH_IMAGE: ${{ inputs.push_images }}
-          CACHE_EXPORT: ${{ inputs.cache_export }}
-          BUILD_ARGS: |
-            IMAGE_REVISION=${{ github.sha }}
-            IMAGE_CREATED=${{ env.IMAGE_CREATED }}
-          CONTEXT_DIR: .
-        run: ./.github/scripts/buildkit-build.sh
-
-  publish-agent-runner:
-    name: Publish the agent runner
-    needs: [build-agent-runner]
-    if: ${{ inputs.push_images && inputs.agent_runner }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Join the two platforms under the version tags
-        env:
-          IMAGE: galaxioteam/galaxio-agent-runner
-          VERSION: ${{ inputs.release_version }}
-          TAG: ${{ inputs.release_tag }}
-        run: |
-          set -euo pipefail
-          : "${VERSION:?release_version is required}"
-          : "${TAG:?release_tag is required}"
-          docker buildx imagetools create \
-            --tag "${IMAGE}:${VERSION}" \
-            --tag "${IMAGE}:${TAG}" \
-            "${IMAGE}:${VERSION}-amd64" \
-            "${IMAGE}:${VERSION}-arm64"
+          image-name: galaxioteam/gatling-${{ matrix.tool }}-debug
+          image-digest: ${{ steps.push.outputs.debug_digest }}
+          docker-username: ${{ secrets.DOCKER_USERNAME }}
+          docker-password: ${{ secrets.DOCKER_PASSWORD }}

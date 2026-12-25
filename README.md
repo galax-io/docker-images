@@ -1,15 +1,15 @@
 # docker-images
 
-Container images for Galaxio Gatling load testing (sbt, Maven, Gradle) and Galaxio SDLC agent sandboxes, published to Docker Hub under [`galaxioteam`](https://hub.docker.com/u/galaxioteam).
+Container images for Galaxio Gatling load testing (sbt, Maven, Gradle), published to Docker Hub under [`galaxioteam`](https://hub.docker.com/u/galaxioteam).
 
 > [!WARNING]
 > **Deprecated Docker Hub repositories:** `galaxioteam/gatling-runtime` and `galaxioteam/gatling-debug` are legacy unscoped images (last updated at `v0.2.10` on 2026-05-24) and are no longer maintained. Use the per-tool images `galaxioteam/gatling-{sbt,maven,gradle}-runtime` and `galaxioteam/gatling-{sbt,maven,gradle}-debug` instead. See [Published image catalog](#published-image-catalog).
 
 This document is structured into three sections by reader need:
 
-- **[Reference](#reference)** — published image catalog, tags, architectures, builder inputs and outputs, runtime/debug contracts, read-only root writable paths, and agent sandbox specifications.
+- **[Reference](#reference)** — published image catalog, tags, architectures, builder inputs and outputs, runtime/debug contracts, and read-only root writable paths.
 - **[How-to guides](#how-to-guides)** — task-oriented recipes for running Gatling simulations (sbt, Maven, Gradle), deploying a hardened Kubernetes `PodSpec`, inspecting containers, and building images locally.
-- **[Explanation](#explanation)** — image inheritance hierarchy, base OS selection, runtime wrapper design, legacy repository deprecation, and OpenShell proxy handling.
+- **[Explanation](#explanation)** — image inheritance hierarchy, base OS selection, runtime wrapper design, and legacy repository deprecation.
 
 ---
 
@@ -29,15 +29,12 @@ This document is structured into three sections by reader need:
 | `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
 | `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
 | `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
-| `galaxioteam/galaxio-agent-runner` | Sandbox base image for Galaxio SDLC agent calls (`git`, `gh`, Claude Code, Codex, `agy`). | `<version>`, `v<version>` (multi-arch index of `<version>-amd64`, `<version>-arm64`) | `linux/amd64`, `linux/arm64` |
-| `galaxioteam/galaxio-agent-builder` | Local build only (not published to Docker Hub). Agent runner plus Java, Go, TypeScript, Python, and shell toolchains. | Local tag (default `local`) | `linux/amd64`, `linux/arm64` |
 
 ### Tagging scheme
 
 | Channel | Image group | Tags | Mutability | Example |
 |---|---|---|---|---|
 | Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.3.31`, `21-v0.3.31`, `17-0.3.31` |
-| Release | `galaxio-agent-runner` | `<version>`, `v<version>` (plus per-arch `<version>-amd64`, `<version>-arm64`) | Immutable | `0.4.0`, `v0.4.0` |
 
 - Pull requests and plain pushes to `main` build and test changed images locally and publish nothing to Docker Hub. Only pushed `v*` tags publish changed images.
 
@@ -50,7 +47,7 @@ This document is structured into three sections by reader need:
 Defined in `java.Dockerfile`.
 
 - **Base OS:** `debian:bookworm-slim`
-- **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, and `man`, installed at `/opt/java/openjdk`
+- **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, `man`, and `jmods`, installed at `/opt/java/openjdk`
 - **Installed packages:** `bash`, `ca-certificates`, `curl`
 - **Bundled CLI:** `galaxio` (`0.21.0`) at `/usr/local/bin/galaxio`, verified by SHA-256 checksum during build
 - **User and workdir:** `nonroot:nonroot` (`65532:65532`), shell `/usr/sbin/nologin`, `WORKDIR /home/nonroot`
@@ -94,7 +91,7 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the matching `gatling-{sbt,maven,gradle}-builder` image.
 
-- **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (default `latest`)
+- **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (required)
 - **Added environment:** `BUILDER_TOOL=${BUILDER_TOOL}`
 - **Inherited state:** JDK, build tool, `galaxio` CLI, warmed caches, `WORKDIR /home/nonroot`, `USER nonroot:nonroot` (`65532:65532`)
 - **Entrypoint:** `["/bin/bash", "-c"]` — pass the shell command as a single string argument
@@ -104,7 +101,7 @@ Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the 
 
 Built from `gatling-debug.Dockerfile` on top of the matching `gatling-{sbt,maven,gradle}-runtime` image.
 
-- **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (default `latest`)
+- **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (required)
 - **Added utilities:** `curl`, `git`, `jq`, `nc` (`netcat` symlink), `ps` (`procps`) copied with their `x86_64-linux-gnu` shared libraries
 - **Inherited state:** identical `ENTRYPOINT ["/bin/bash", "-c"]`, `CMD`, `USER nonroot:nonroot` (`65532:65532`), and warmed caches from the parent runtime image
 
@@ -121,48 +118,6 @@ When running any Gatling image with `--read-only` (Docker) or `readOnlyRootFiles
 | Maven (`gatling-maven-*`) | `/home/nonroot/.m2` | Artifact downloads and metadata when dependencies are not already warmed | Contains pre-warmed `.m2` repo. Read-only works with `mvn -o` when all dependencies are cached; otherwise seed an `emptyDir` or set `-Dmaven.repo.local=<writable-path>`. |
 | Gradle (`gatling-gradle-*`) | `<project>/build`, `<project>/.gradle` | Compiled classes, project-level Gradle cache, Gatling reports (`build/reports/gatling`) | Mount writable project volume or dedicated output volumes. |
 | Gradle (`gatling-gradle-*`) | `/home/nonroot/.gradle` | Lock files, `caches/`, `native/`, and runtime metadata (written even with `--no-daemon`) | Contains pre-warmed Gradle cache; mounting an empty volume directly hides it. Seed an `emptyDir` from the image via an init container or set `GRADLE_USER_HOME` to a writable volume. |
-
-### Agent sandbox images
-
-#### `galaxioteam/galaxio-agent-runner`
-
-Defined in `galaxio-agent-runner.Dockerfile`.
-
-- **Base image:** `nvcr.io/nvidia/base/ubuntu:24.04` (pinned by multi-arch digest)
-- **Architectures:** `linux/amd64`, `linux/arm64`
-- **Installed tools:** `git` (`1:2.43.0*`) and `gh` (`2.45.0*`) via apt; `claude` (`2.1.354`), `codex` (`0.179.0`), `codex-code-mode-host`, `rg` (ripgrep), and `agy` (`1.6.1`) in `/usr/local/bin` (CLIs verified by SHA-512 during build)
-- **User:** `nonroot:nonroot` (`65532:65532`), shell `/bin/bash`
-- **Excluded / unset:** no JDK, no build tools, no `WORKDIR`, no `ENTRYPOINT`; `CMD` is the base image's `/bin/bash`
-
-#### `galaxioteam/galaxio-agent-builder`
-
-Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; not published to Docker Hub).
-
-- **Architectures:** `linux/amd64`, `linux/arm64`
-- **User:** `nonroot:nonroot` (`65532:65532`); no `WORKDIR`, no `ENTRYPOINT`; `CMD` is `/bin/bash`, inherited through the runner
-- **Installed toolchains (language tools symlinked or installed in `/usr/local/bin`; base packages installed via apt):**
-
-| Ecosystem | Pinned tools |
-|---|---|
-| Java, Scala, Kotlin | Eclipse Temurin JDK `25` (`/usr/local/bin/java` wrapper), sbt `1.13.2`, Maven `3.9.16`, Gradle `9.9.3` |
-| Go | Go `1.27.4` (`go`, `gofmt`), golangci-lint `2.15.0` |
-| TypeScript, JavaScript | Node.js `26.13.1` (`node`, `npm`, `npx`), TypeScript `7.0.2` (`tsc`), bun `1.4.5` (`bun`, `bunx`) |
-| Python | uv `0.13.10` (`uv`, `uvx`), Python `3.15.2` (`python`, `python3`), ruff `0.17.6` |
-| Shell | shellcheck `0.11.0`, shfmt `3.14.1` |
-| Infrastructure | OpenTofu `1.13.1` (`tofu`) |
-| Schema and YAML | yq `4.55.1` (mikefarah/yq), jv `0.7.0` (santhosh-tekuri/jsonschema) |
-| Builds and utilities | `build-essential` (`gcc`, `make`), `curl`, `jq`, `unzip`, `zip`, `xz-utils` (`xz`) |
-
-- **Package registry hosts (`spec.sandbox.packages` in `tenant.yaml`):**
-
-| Ecosystem | Hosts |
-|---|---|
-| sbt | `repo1.maven.org` |
-| Maven, Gradle | `repo.maven.apache.org`; Gradle plugins and wrapper: `plugins.gradle.org`, `plugins-artifacts.gradle.org`, `services.gradle.org` |
-| TypeScript, JavaScript | `registry.npmjs.org` |
-| Go | `proxy.golang.org`, `sum.golang.org` |
-| Python | `pypi.org`, `files.pythonhosted.org` |
-| OpenTofu | `registry.opentofu.org`; a provider released on GitHub (`hcloud`): `github.com`, `release-assets.githubusercontent.com` |
 
 ---
 
@@ -392,29 +347,52 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
      -t galaxioteam/gatling-sbt-builder:21-local .
    ```
 
-### How to build and extend the agent sandbox images
+---
 
-#### Build `galaxio-agent-runner` and `galaxio-agent-builder` locally
+## Security, verification, and supply chain
 
-Both helper scripts build for the host architecture and load into the local container engine without pushing:
+Every published image is built with pinned, digest-verified inputs, verified as non-root UID `65532` (both OCI `config.User` and runtime `id -u`), checked against compressed size and layer budgets, and scanned with Trivy (`CRITICAL,HIGH`, fixable) before any release tag is pushed to Docker Hub. A weekly scheduled workflow (`.github/workflows/security-scan.yml`) re-scans the latest published immutable tag of each image and uploads SARIF results to GitHub Security.
+
+Release publishing runs only in dedicated `publish-*` jobs bound to the `production` GitHub environment. Each published digest is keyless-signed with `cosign` (GitHub Actions OIDC), attested with an SPDX JSON SBOM (`anchore/sbom-action`), and attested with SLSA build provenance (`actions/attest-build-provenance`). Each image carries `org.opencontainers.image.source`, `org.opencontainers.image.revision`, and `org.opencontainers.image.created` labels.
+
+### Verify a published image
+
+Replace `<image>:<tag>` with a published release tag (for example `galaxioteam/gatling-maven-runtime:21-0.3.31`):
 
 ```bash
-scripts/build-agent-runner.sh
-scripts/build-agent-builder.sh
+# 1. Verify keyless cosign signature
+cosign verify \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>:<tag>
+
+# 2. Verify SPDX SBOM attestation
+cosign verify-attestation \
+  --type spdxjson \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>:<tag>
+
+# 3. Verify SLSA build provenance
+gh attestation verify "oci://<image>:<tag>" --owner galax-io
 ```
 
-#### Add project-specific tools on top of `galaxio-agent-runner`
+### Image size budgets and BuildKit cache hit expectations
 
-Extend a published runner tag when a tenant needs extra packages (for example, `unzip`):
+Configured in `.github/image-budgets.env` and enforced by `.github/scripts/verify-image.sh`. Exceeding the compressed size or layer budget fails CI; falling below the BuildKit cached-step threshold emits a workflow warning and prints the build duration and hit ratio in the job summary.
 
-```dockerfile
-FROM galaxioteam/galaxio-agent-runner:<version>
-USER root
-RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
-USER nonroot:nonroot
-```
-
-Reference the resulting image in `tenant.yaml` under `spec.sandbox.image`. Keep all runner CLIs at their existing paths and versions, leave `WORKDIR` unset, and return to `USER nonroot:nonroot` (`65532`); the SDLC engine runs the sandbox as UID `65532` and rejects an image that lacks a required CLI or changes its version.
+| Image role | Max compressed size (MB) | Max layers | Min BuildKit cache hits |
+|---|---:|---:|---:|
+| `base-jdk` | 160 | 12 | 50% |
+| `gatling-maven-builder` | 260 | 20 | 50% |
+| `gatling-maven-runtime` | 260 | 22 | 50% |
+| `gatling-maven-debug` | 310 | 26 | 50% |
+| `gatling-gradle-builder` | 390 | 20 | 50% |
+| `gatling-gradle-runtime` | 390 | 22 | 50% |
+| `gatling-gradle-debug` | 440 | 26 | 50% |
+| `gatling-sbt-builder` | 750 | 22 | 50% |
+| `gatling-sbt-runtime` | 750 | 24 | 50% |
+| `gatling-sbt-debug` | 800 | 28 | 50% |
 
 ---
 
@@ -434,8 +412,6 @@ debian:bookworm-slim
 
 `galaxioteam/galaxio` (the image of [galax-io/galaxio-cli](https://github.com/galax-io/galaxio-cli)) is not a parent of any image in this repository; `java.Dockerfile` installs only the verified `galaxio` binary directly onto `debian:bookworm-slim`.
 
-`galaxioteam/galaxio-agent-runner` and `galaxioteam/galaxio-agent-builder` stand outside the Gatling chain. They target multi-architecture (`amd64` and `arm64`) Ubuntu 24.04 sandboxes for SDLC agent execution rather than Gatling load generation.
-
 ### Why Gatling images use Debian `bookworm-slim` instead of distroless
 
 This repository does not build distroless or minimal-userspace images. The `sbt`, `mvn`, and `gradle` launcher scripts rely on `bash` and POSIX coreutils (`uname`, `dirname`, `basename`, and related utilities) that distroless images omit. Starting from `debian:bookworm-slim`, copying a stripped Eclipse Temurin JDK, and running as unprivileged user `65532:65532` keeps the attack surface narrow while preserving full compatibility with JVM build tools.
@@ -453,7 +429,3 @@ Splitting the chain into **builder**, **runtime**, and **debug** lets consumers 
 ### Why the unscoped `gatling-runtime` and `gatling-debug` repositories were replaced
 
 Earlier releases published single unscoped repositories (`galaxioteam/gatling-runtime` and `galaxioteam/gatling-debug`, last updated at `v0.2.10` on 2026-05-24). Splitting them into `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` isolates each build tool's binaries and warmed caches so sbt, Maven, and Gradle users pull only the toolchain they use.
-
-### How `galaxio-agent-builder` handles TLS proxies in OpenShell sandboxes
-
-In `galaxio-agent-builder`, `/usr/local/bin/java` is a wrapper script (`resources/agent-java.sh`) around `/opt/java/openjdk/bin/java`. Inside an OpenShell sandbox where an outbound proxy signs registry TLS traffic with a sandbox CA (`/run/openshell-supervisor-ca/material/ca.crt`), the wrapper builds a temporary copy of the JDK `cacerts` truststore containing that CA and configures `JDK_JAVA_OPTIONS` with the truststore path, `-Duser.home="$HOME"`, and `-Djava.net.preferIPv4Stack=true` so package downloads and local servers (including Gradle daemons) succeed. Outside OpenShell, when no sandbox CA file is present, the wrapper executes the JDK directly without modifying JVM options.

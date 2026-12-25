@@ -21,8 +21,6 @@ jobs:
       jdk: ${{ steps.scope.outputs.jdk }}
       gatling_tools: ${{ steps.scope.outputs.gatling_tools }}
       gatling_any: ${{ steps.scope.outputs.gatling_any }}
-      agent_runner: ${{ steps.scope.outputs.agent_runner }}
-      agent_builder: ${{ steps.scope.outputs.agent_builder }}
       base_jdk_version: ${{ steps.scope.outputs.base_jdk_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,8 +64,6 @@ jobs:
           set -euo pipefail
           rc=0
           for t in \
-            tests/test_build_agent_builder.sh \
-            tests/test_build_agent_runner.sh \
             tests/test_buildkit_build.sh \
             tests/test_check_inputs.sh \
             tests/test_check_spdx_headers.sh \
@@ -90,7 +86,7 @@ jobs:
   images:
     name: Build Images
     needs: [changes]
-    if: ${{ needs.changes.outputs.jdk == 'true' || needs.changes.outputs.gatling_any == 'true' || needs.changes.outputs.agent_runner == 'true' || needs.changes.outputs.agent_builder == 'true' }}
+    if: ${{ needs.changes.outputs.jdk == 'true' || needs.changes.outputs.gatling_any == 'true' }}
     permissions:
       contents: read
       packages: read
@@ -100,8 +96,6 @@ jobs:
       jdk: ${{ needs.changes.outputs.jdk == 'true' }}
       gatling_tools: ${{ needs.changes.outputs.gatling_tools }}
       gatling_any: ${{ needs.changes.outputs.gatling_any == 'true' }}
-      agent_runner: ${{ needs.changes.outputs.agent_runner == 'true' }}
-      agent_builder: ${{ needs.changes.outputs.agent_builder == 'true' }}
       push_images: false
       cache_export: false
       base_jdk_version: ${{ needs.changes.outputs.base_jdk_version }}

@@ -14,7 +14,7 @@ set -euo pipefail
 #   GITHUB_OUTPUT optional file to append key=value outputs to
 #
 # Outputs (stdout, and appended to GITHUB_OUTPUT when set):
-#   jdk, gatling_tools (JSON array), gatling_any, agent_runner, agent_builder,
+#   jdk, gatling_tools (JSON array), gatling_any,
 #   last_tag, release_tag, release_version, base_jdk_version
 
 MODE="${MODE:-}"
@@ -31,32 +31,20 @@ case "${MODE}" in
     ;;
 esac
 
-allow_agent_builder="false"
-if [[ "${MODE}" == "pr" || "${MODE}" == "dispatch" ]]; then
-  allow_agent_builder="true"
-fi
-
 jdk="false"
 sbt="false"
 maven="false"
 gradle="false"
-agent_runner="false"
-agent_builder="false"
 last_tag=""
 release_tag=""
 release_version=""
 base_jdk_version=""
 
 enable_all() {
-  local include_builder="$1"
   jdk="true"
   sbt="true"
   maven="true"
   gradle="true"
-  agent_runner="true"
-  if [[ "${include_builder}" == "true" ]]; then
-    agent_builder="true"
-  fi
 }
 
 enable_gatling_all() {
@@ -74,17 +62,15 @@ valid_commit() {
 }
 
 # Sets scope variables based on git diff between $1 and $2.
-# Uses caller variables: jdk, sbt, maven, gradle, agent_runner, agent_builder.
 apply_versions_env_diff() {
   local base="$1"
   local head="$2"
-  local include_builder="$3"
   local line key diff_out="" rc=0
 
   diff_out="$(git diff -U0 --no-renames "${base}" "${head}" -- .github/versions.env)" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     echo "::warning::git diff exited ${rc} for .github/versions.env (${base}..${head}); failing open" >&2
-    enable_all "${include_builder}"
+    enable_all
     return 0
   fi
 
@@ -97,7 +83,7 @@ apply_versions_env_diff() {
         key="${key%%=*}"
         case "${key}" in
           BUILDKIT_* | CACHE_REPOSITORY)
-            enable_all "${include_builder}"
+            enable_all
             ;;
           GALAXIO_CLI_*)
             jdk="true"
@@ -116,13 +102,13 @@ apply_versions_env_diff() {
             gradle="true"
             ;;
           *)
-            enable_all "${include_builder}"
+            enable_all
             ;;
         esac
         ;;
       + | -) continue ;;
       *)
-        enable_all "${include_builder}"
+        enable_all
         ;;
     esac
   done <<<"${diff_out}"
@@ -132,7 +118,6 @@ apply_versions_env_diff() {
 eval_diff() {
   local base="$1"
   local head="$2"
-  local include_builder="$3"
   local rc=0
   local files=""
   local path
@@ -140,7 +125,7 @@ eval_diff() {
   files="$(git diff --name-only --no-renames "${base}" "${head}")" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     echo "::warning::git diff exited ${rc} for ${base}..${head}; failing open" >&2
-    enable_all "${include_builder}"
+    enable_all
     return 0
   fi
 
@@ -156,10 +141,10 @@ eval_diff() {
         .github/image-budgets.env | \
         .trivyignore.yaml | \
         .github/workflows/_build-images.yml)
-        enable_all "${include_builder}"
+        enable_all
         ;;
       .github/versions.env)
-        apply_versions_env_diff "${base}" "${head}" "${include_builder}"
+        apply_versions_env_diff "${base}" "${head}"
         ;;
       java.Dockerfile)
         jdk="true"
@@ -177,17 +162,6 @@ eval_diff() {
       gatling-runtime.Dockerfile | gatling-debug.Dockerfile | tests/test_runtime_smoke.sh | tests/run_gatling_simulation.sh)
         enable_gatling_all
         ;;
-      galaxio-agent-runner.Dockerfile)
-        agent_runner="true"
-        if [[ "${include_builder}" == "true" ]]; then
-          agent_builder="true"
-        fi
-        ;;
-      galaxio-agent-builder.Dockerfile | resources/agent-java.sh)
-        if [[ "${include_builder}" == "true" ]]; then
-          agent_builder="true"
-        fi
-        ;;
     esac
   done <<<"${files}"
 }
@@ -202,8 +176,6 @@ find_base_jdk_tag() {
   local saved_sbt="${sbt}"
   local saved_maven="${maven}"
   local saved_gradle="${gradle}"
-  local saved_runner="${agent_runner}"
-  local saved_builder="${agent_builder}"
 
   if [[ -n "${target_ref}" ]] && valid_commit "${target_ref}"; then
     tag_list="$(git -c versionsort.suffix=- tag --merged "${target_ref}" --sort=-version:refname --list 'v*')"
@@ -234,9 +206,7 @@ find_base_jdk_tag() {
     sbt="false"
     maven="false"
     gradle="false"
-    agent_runner="false"
-    agent_builder="false"
-    eval_diff "${prev}" "${t}" "false"
+    eval_diff "${prev}" "${t}"
     if [[ "${jdk}" == "true" ]]; then
       result="${t}"
       break
@@ -247,8 +217,6 @@ find_base_jdk_tag() {
   sbt="${saved_sbt}"
   maven="${saved_maven}"
   gradle="${saved_gradle}"
-  agent_runner="${saved_runner}"
-  agent_builder="${saved_builder}"
 
   printf '%s' "${result}"
 }
@@ -261,17 +229,13 @@ jdk_changed_since() {
   local saved_sbt="${sbt}"
   local saved_maven="${maven}"
   local saved_gradle="${gradle}"
-  local saved_runner="${agent_runner}"
-  local saved_builder="${agent_builder}"
   local changed=1
 
   jdk="false"
   sbt="false"
   maven="false"
   gradle="false"
-  agent_runner="false"
-  agent_builder="false"
-  eval_diff "${base}" "${head}" "false"
+  eval_diff "${base}" "${head}"
   if [[ "${jdk}" == "true" ]]; then
     changed=0
   fi
@@ -280,8 +244,6 @@ jdk_changed_since() {
   sbt="${saved_sbt}"
   maven="${saved_maven}"
   gradle="${saved_gradle}"
-  agent_runner="${saved_runner}"
-  agent_builder="${saved_builder}"
 
   return "${changed}"
 }
@@ -299,17 +261,17 @@ if [[ "${MODE}" == "tag" ]]; then
     last_tag=""
   fi
   if [[ -z "${last_tag}" ]] || ! valid_commit "${last_tag}" || ! valid_commit "${CURRENT_TAG}"; then
-    enable_all "false"
+    enable_all
   else
-    eval_diff "${last_tag}" "${CURRENT_TAG}" "false"
+    eval_diff "${last_tag}" "${CURRENT_TAG}"
   fi
 elif [[ "${MODE}" == "dispatch" ]] || [[ "${MODE}" == "pr" && "${BASE_REF}" == release/* ]]; then
-  enable_all "true"
+  enable_all
 else
   if ! valid_commit "${BASE_SHA}" || ! valid_commit "${HEAD_SHA}"; then
-    enable_all "${allow_agent_builder}"
+    enable_all
   else
-    eval_diff "${BASE_SHA}" "${HEAD_SHA}" "${allow_agent_builder}"
+    eval_diff "${BASE_SHA}" "${HEAD_SHA}"
   fi
 fi
 
@@ -356,8 +318,6 @@ emit() {
 emit "jdk=${jdk}"
 emit "gatling_tools=${gatling_tools}"
 emit "gatling_any=${gatling_any}"
-emit "agent_runner=${agent_runner}"
-emit "agent_builder=${agent_builder}"
 emit "last_tag=${last_tag}"
 emit "release_tag=${release_tag}"
 emit "release_version=${release_version}"

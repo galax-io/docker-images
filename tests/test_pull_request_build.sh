@@ -51,7 +51,6 @@ printf 'PASS: pull-request-build.yml writes nothing to Docker Hub and runs scrip
 # 2. build.yml contract
 assert_contains "${BUILD_WORKFLOW}" "uses: ./.github/workflows/_build-images.yml" "build.yml must call _build-images.yml"
 assert_not_contains "${BUILD_WORKFLOW}" "workflow_dispatch" "build.yml must not expose workflow_dispatch"
-assert_contains "${BUILD_WORKFLOW}" "agent_builder: false" "build.yml must not build agent_builder"
 assert_contains "${BUILD_WORKFLOW}" "needs.changelog.result == 'success'" "build.yml github-release must require changelog success"
 assert_contains "${BUILD_WORKFLOW}" "push_images: \${{ startsWith(github.ref, 'refs/tags/') }}" "build.yml must push images only on refs/tags/*"
 assert_contains "${BUILD_WORKFLOW}" "group: \${{ startsWith(github.ref, 'refs/tags/') && 'release'" "build.yml must serialize releases with group release"
@@ -101,3 +100,14 @@ printf 'PASS: _build-images.yml filters comments when loading versions.env into 
 # 7. gatling-debug.Dockerfile must not switch to USER root in its final stage.
 assert_not_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "USER root" "gatling-debug.Dockerfile must not use USER root"
 printf 'PASS: gatling-debug.Dockerfile has no USER root\n'
+
+# 8. Removed agent images must not reappear in workflows.
+for f in \
+  "${REUSABLE_WORKFLOW}" \
+  "${BUILD_WORKFLOW}" \
+  "${PR_WORKFLOW}" \
+  "${REPO_ROOT}/.github/workflows/security-scan.yml"; do
+  assert_not_contains "${f}" "galaxio-agent-runner" "${f} must not reference galaxio-agent-runner"
+  assert_not_contains "${f}" "galaxio-agent-builder" "${f} must not reference galaxio-agent-builder"
+done
+printf 'PASS: workflows contain no references to removed agent images\n'

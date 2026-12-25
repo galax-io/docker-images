@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   scan-published:
-    name: Rescan ${{ matrix.repo }} (${{ matrix.java || 'multi' }})
+    name: Rescan ${{ matrix.repo }} (java ${{ matrix.java }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -62,8 +62,6 @@ jobs:
             java: '17'
           - repo: gatling-gradle-debug
             java: '21'
-          - repo: galaxio-agent-runner
-            java: ''
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,13 +75,8 @@ jobs:
           JAVA: ${{ matrix.java }}
         run: |
           set -euo pipefail
-          if [[ -n "${JAVA}" ]]; then
-            pattern="^${JAVA}-[0-9]+\\.[0-9]+\\.[0-9]+$"
-            category="${REPO}-${JAVA}-published"
-          else
-            pattern="^[0-9]+\\.[0-9]+\\.[0-9]+$"
-            category="${REPO}-published"
-          fi
+          pattern="^${JAVA}-[0-9]+\\.[0-9]+\\.[0-9]+$"
+          category="${REPO}-${JAVA}-published"
           tag="$(
             curl -fsSL "https://hub.docker.com/v2/repositories/galaxioteam/${REPO}/tags/?page_size=100" |
               jq -r --arg re "${pattern}" '.results[].name | select(test($re))' |

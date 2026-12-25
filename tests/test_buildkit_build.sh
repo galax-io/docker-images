@@ -91,9 +91,8 @@ printf 'PASS: buildkit helper multi-tag output\n'
 )
 
 assert_file_contains "${args_file}" "push=false"
-
-printf 'PASS: buildkit helper respects PUSH_IMAGE=false\n'
 assert_file_contains "${args_file}" "--export-cache"
+printf 'PASS: buildkit helper respects PUSH_IMAGE=false\n'
 
 : >"${log_file}"
 : >"${args_file}"
@@ -206,6 +205,27 @@ if unpublished MOCK_BUILDCTL_FAIL='true' >/dev/null 2>"${err_file}"; then
 fi
 assert_file_contains "${err_file}" "mock-buildkitd-diagnostic-line"
 printf 'PASS: buildkit helper prints buildkitd log on buildctl failure\n'
+
+# When running with BUILDKITD_USE_SUDO=true, cleanup terminates the daemon via sudo.
+sudo_log="${tmpdir}/sudo.log"
+cat >"${mockbin}/sudo" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "${sudo_log}"
+if [[ "\${1:-}" == "kill" || "\${1:-}" == "pkill" ]]; then
+  exit 0
+fi
+if [[ "\${1:-}" == "-E" ]]; then
+  shift
+fi
+exec "\$@"
+EOF
+chmod +x "${mockbin}/sudo"
+: >"${sudo_log}"
+unpublished BUILDKITD_USE_SUDO='true'
+assert_file_contains "${sudo_log}" "-E ${mockbin}/buildkitd"
+assert_file_contains "${sudo_log}" "kill "
+printf 'PASS: buildkit helper stops sudo-launched buildkitd with sudo kill\n'
 
 spdx_header='# SPDX-License-Identifier: Apache-2.0'
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "expected the shebang of ${SCRIPT} to stay on line 1"

@@ -19,16 +19,16 @@ This document is structured into three sections by reader need:
 
 | Image | When to use | Tags | Architecture |
 |---|---|---|---|
-| `galaxioteam/base-jdk` | Base image for custom JVM tooling or local Gatling builder builds. | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-builder` | CI compile/build stage for Scala sbt Gatling projects (no custom entrypoint). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-maven-builder` | CI compile/build stage for Java/Kotlin/Scala Maven Gatling projects (no custom entrypoint). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-builder` | CI compile/build stage for Java/Kotlin/Scala Gradle Gatling projects (no custom entrypoint). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-runtime` | Running Scala sbt Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
+| `galaxioteam/base-jdk` | Base image for custom JVM tooling or local Gatling builder builds. | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-builder` | CI compile/build stage for Scala sbt Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-builder` | CI compile/build stage for Java/Kotlin/Scala Maven Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-builder` | CI compile/build stage for Java/Kotlin/Scala Gradle Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-runtime` | Running Scala sbt Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
 | `galaxioteam/galaxio-agent-runner` | Sandbox base image for Galaxio SDLC agent calls (`git`, `gh`, Claude Code, Codex, `agy`). | `<version>`, `v<version>` (multi-arch index of `<version>-amd64`, `<version>-arm64`) | `linux/amd64`, `linux/arm64` |
 | `galaxioteam/galaxio-agent-builder` | Local build only (not published to Docker Hub). Agent runner plus Java, Go, TypeScript, Python, and shell toolchains. | Local tag (default `local`) | `linux/amd64`, `linux/arm64` |
 
@@ -37,8 +37,9 @@ This document is structured into three sections by reader need:
 | Channel | Image group | Tags | Mutability | Example |
 |---|---|---|---|---|
 | Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.3.31`, `21-v0.3.31`, `17-0.3.31` |
-| `main` branch | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>`, `<java>-<git-sha>` | `<java>` is mutable; `<java>-<git-sha>` is immutable | `21`, `21-a1b2c3d...` |
 | Release | `galaxio-agent-runner` | `<version>`, `v<version>` (plus per-arch `<version>-amd64`, `<version>-arm64`) | Immutable | `0.4.0`, `v0.4.0` |
+
+- Pull requests and plain pushes to `main` build and test changed images locally and publish nothing to Docker Hub. Only pushed `v*` tags publish changed images.
 
 - Supported `<java>` values for the Gatling image chain: `17`, `21`.
 - No `latest` tag is published for any image in this repository.
@@ -143,7 +144,7 @@ Defined in `galaxio-agent-builder.Dockerfile` (extends `galaxio-agent-runner`; n
 
 | Ecosystem | Pinned tools |
 |---|---|
-| Java, Scala, Kotlin | Eclipse Temurin JDK `25` (`/usr/local/bin/java` wrapper), sbt `1.13.1`, Maven `3.9.16`, Gradle `9.9.3` |
+| Java, Scala, Kotlin | Eclipse Temurin JDK `25` (`/usr/local/bin/java` wrapper), sbt `1.13.2`, Maven `3.9.16`, Gradle `9.9.3` |
 | Go | Go `1.27.4` (`go`, `gofmt`), golangci-lint `2.15.0` |
 | TypeScript, JavaScript | Node.js `26.13.1` (`node`, `npm`, `npx`), TypeScript `7.0.2` (`tsc`), bun `1.4.5` (`bun`, `bunx`) |
 | Python | uv `0.13.10` (`uv`, `uvx`), Python `3.15.2` (`python`, `python3`), ruff `0.17.6` |

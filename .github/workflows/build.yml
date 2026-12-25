@@ -98,7 +98,7 @@ jobs:
   github-release:
     name: Create GitHub Release
     needs: [prepare, images, changelog]
-    if: ${{ !cancelled() && needs.prepare.outputs.release_tag != '' && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.prepare.outputs.release_tag != '' && needs.changelog.result == 'success' && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

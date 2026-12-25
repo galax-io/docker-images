@@ -79,7 +79,14 @@ apply_versions_env_diff() {
   local base="$1"
   local head="$2"
   local include_builder="$3"
-  local line key
+  local line key diff_out="" rc=0
+
+  diff_out="$(git diff -U0 --no-renames "${base}" "${head}" -- .github/versions.env)" || rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    echo "::warning::git diff exited ${rc} for .github/versions.env (${base}..${head}); failing open" >&2
+    enable_all "${include_builder}"
+    return 0
+  fi
 
   while IFS= read -r line; do
     case "${line}" in
@@ -118,7 +125,7 @@ apply_versions_env_diff() {
         enable_all "${include_builder}"
         ;;
     esac
-  done < <(git diff -U0 --no-renames "${base}" "${head}" -- .github/versions.env)
+  done <<<"${diff_out}"
 }
 
 # Evaluates whether diff $1..$2 touches each scope.
@@ -180,9 +187,11 @@ eval_diff() {
   done <<<"${files}"
 }
 
-# Finds the newest v* tag (excluding CURRENT_TAG) that published base-jdk.
+# Finds the newest v* tag merged into target_ref (excluding CURRENT_TAG) that published base-jdk.
 find_base_jdk_tag() {
+  local target_ref="${1:-}"
   local tags=()
+  local tag_list=""
   local t i prev
   local saved_jdk="${jdk}"
   local saved_sbt="${sbt}"
@@ -191,11 +200,17 @@ find_base_jdk_tag() {
   local saved_runner="${agent_runner}"
   local saved_builder="${agent_builder}"
 
+  if [[ -n "${target_ref}" ]] && valid_commit "${target_ref}"; then
+    tag_list="$(git -c versionsort.suffix=- tag --merged "${target_ref}" --sort=-version:refname --list 'v*')"
+  else
+    tag_list="$(git -c versionsort.suffix=- tag --sort=-version:refname --list 'v*')"
+  fi
+
   while IFS= read -r t; do
     [[ -n "${t}" ]] || continue
     [[ "${t}" == "${CURRENT_TAG}" ]] && continue
     tags+=("${t}")
-  done < <(git tag --sort=-version:refname --list 'v*')
+  done <<<"${tag_list}"
 
   local result=""
   for ((i = 0; i < ${#tags[@]}; i++)); do
@@ -233,6 +248,39 @@ find_base_jdk_tag() {
   printf '%s' "${result}"
 }
 
+# Returns 0 if base-jdk inputs changed between $1 and $2.
+jdk_changed_since() {
+  local base="$1"
+  local head="$2"
+  local saved_jdk="${jdk}"
+  local saved_sbt="${sbt}"
+  local saved_maven="${maven}"
+  local saved_gradle="${gradle}"
+  local saved_runner="${agent_runner}"
+  local saved_builder="${agent_builder}"
+  local changed=1
+
+  jdk="false"
+  sbt="false"
+  maven="false"
+  gradle="false"
+  agent_runner="false"
+  agent_builder="false"
+  eval_diff "${base}" "${head}" "false"
+  if [[ "${jdk}" == "true" ]]; then
+    changed=0
+  fi
+
+  jdk="${saved_jdk}"
+  sbt="${saved_sbt}"
+  maven="${saved_maven}"
+  gradle="${saved_gradle}"
+  agent_runner="${saved_runner}"
+  agent_builder="${saved_builder}"
+
+  return "${changed}"
+}
+
 if [[ "${MODE}" == "tag" ]]; then
   if [[ -z "${CURRENT_TAG}" ]]; then
     echo "detect-scope: CURRENT_TAG is required when MODE=tag" >&2
@@ -240,7 +288,11 @@ if [[ "${MODE}" == "tag" ]]; then
   fi
   release_tag="${CURRENT_TAG}"
   release_version="${CURRENT_TAG#v}"
-  last_tag="$(git tag --sort=-version:refname --list 'v*' | grep -Fxv "${CURRENT_TAG}" | head -n 1 || true)"
+  if valid_commit "${CURRENT_TAG}"; then
+    last_tag="$(git -c versionsort.suffix=- tag --merged "${CURRENT_TAG}" --sort=-version:refname --list 'v*' | grep -Fxv "${CURRENT_TAG}" | head -n 1 || true)"
+  else
+    last_tag=""
+  fi
   if [[ -z "${last_tag}" ]] || ! valid_commit "${last_tag}" || ! valid_commit "${CURRENT_TAG}"; then
     enable_all "false"
   else
@@ -273,9 +325,15 @@ else
 fi
 
 if [[ "${jdk}" == "false" && "${gatling_any}" == "true" ]]; then
-  base_tag="$(find_base_jdk_tag)"
+  target_ref="${CURRENT_TAG:-${HEAD_SHA}}"
+  base_tag="$(find_base_jdk_tag "${target_ref}")"
   if [[ -n "${base_tag}" ]]; then
-    base_jdk_version="${base_tag#v}"
+    if [[ "${MODE}" == "pr" || "${MODE}" == "main" ]] && valid_commit "${HEAD_SHA}" && jdk_changed_since "${base_tag}" "${HEAD_SHA}"; then
+      jdk="true"
+      base_jdk_version=""
+    else
+      base_jdk_version="${base_tag#v}"
+    fi
   else
     echo "::warning::no prior v* tag found for base-jdk; enabling jdk build" >&2
     jdk="true"

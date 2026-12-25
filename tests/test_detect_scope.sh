@@ -168,12 +168,14 @@ run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "java only" true '["sbt","maven","gradle"]' true false false
 printf 'PASS: java.Dockerfile triggers jdk and all gatling tools\n'
 
-# 6. gatling-runtime.Dockerfile -> all 3 gatling tools, not jdk.
+# 6. gatling-runtime.Dockerfile -> all 3 gatling tools, not jdk (after java.Dockerfile is released in v0.8.0).
+GIT_CONFIG_GLOBAL=/dev/null git -C "${repo}" tag v0.8.0
 base="${head}"
 commit_change "${repo}" "runtime" gatling-runtime.Dockerfile "runtime v2"
 head="$(head_sha "${repo}")"
 run_detect "${repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "runtime only" false '["sbt","maven","gradle"]' true false false
+assert_eq "0.8.0" "$(get_out "${out}" base_jdk_version)" "runtime only: base_jdk_version"
 printf 'PASS: gatling-runtime.Dockerfile triggers all gatling tools without jdk\n'
 
 # 7. galaxio-agent-builder.Dockerfile -> agent_builder only on PR, nothing on main/tag.
@@ -279,3 +281,35 @@ printf 'PASS: missing base-jdk tag fails open by building jdk\n'
 run_detect "${notag_repo}" "${out}" MODE=main BASE_SHA="0000000000000000000000000000000000000000" HEAD_SHA="${head}"
 assert_scope "${out}" "zero BASE_SHA fail-open" true '["sbt","maven","gradle"]' true true false
 printf 'PASS: invalid BASE_SHA fails open safely\n'
+
+# 13. Unreleased java.Dockerfile change on main forces jdk=true on a later sbt-only PR/main push.
+unrel_repo="${tmpdir}/unrel"
+init_repo "${unrel_repo}"
+GIT_CONFIG_GLOBAL=/dev/null git -C "${unrel_repo}" tag v0.7.0
+commit_change "${unrel_repo}" "unreleased java change" java.Dockerfile "java v2"
+base="$(head_sha "${unrel_repo}")"
+commit_change "${unrel_repo}" "sbt only after unreleased java" gatling-sbt-builder.Dockerfile "sbt v2"
+head="$(head_sha "${unrel_repo}")"
+run_detect "${unrel_repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
+assert_scope "${out}" "unreleased java on main" true '["sbt"]' true false false
+assert_eq "" "$(get_out "${out}" base_jdk_version)" "unreleased java clears base_jdk_version"
+printf 'PASS: unreleased java.Dockerfile change since last tag forces jdk=true\n'
+
+# 14. Backport tag branched from v0.10.0 when v0.11.0 exists on main diffs v0.10.0..v0.10.1.
+bp_repo="${tmpdir}/bp"
+init_repo "${bp_repo}"
+commit_change "${bp_repo}" "enable detect-scope" .github/scripts/detect-scope.sh "#!/usr/bin/env bash"
+GIT_CONFIG_GLOBAL=/dev/null git -C "${bp_repo}" tag v0.10.0
+commit_change "${bp_repo}" "maven on main" gatling-maven-builder.Dockerfile "maven v2"
+GIT_CONFIG_GLOBAL=/dev/null git -C "${bp_repo}" tag v0.11.0
+(
+  cd "${bp_repo}"
+  GIT_CONFIG_GLOBAL=/dev/null git checkout -b release/0.10 v0.10.0 >/dev/null 2>&1
+)
+commit_change "${bp_repo}" "gradle backport" gatling-gradle-builder.Dockerfile "gradle v2"
+GIT_CONFIG_GLOBAL=/dev/null git -C "${bp_repo}" tag v0.10.1
+run_detect "${bp_repo}" "${out}" MODE=tag CURRENT_TAG=v0.10.1
+assert_eq "v0.10.0" "$(get_out "${out}" last_tag)" "backport v0.10.1 last_tag"
+assert_scope "${out}" "backport v0.10.1" false '["gradle"]' true false false
+assert_eq "0.10.0" "$(get_out "${out}" base_jdk_version)" "backport v0.10.1 base_jdk_version"
+printf 'PASS: backport tag diffs against its ancestor tag, not newer unrelated tags\n'

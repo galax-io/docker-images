@@ -99,17 +99,25 @@ printf 'Cache ref: %s\n' "${CACHE_REF}"
 
 buildkit_log="$(mktemp)"
 docker_tar=""
+used_sudo="false"
 buildkitd_cmd=("${BUILDKITD_BIN}" --addr "${BUILDKIT_ADDR}")
 
 if [[ "${BUILDKITD_USE_SUDO}" != "false" && "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
   buildkitd_cmd=(sudo -E "${buildkitd_cmd[@]}")
+  used_sudo="true"
 fi
 
 # shellcheck disable=SC2329
 cleanup() {
-  if [[ -n "${buildkitd_pid:-}" ]] && kill -0 "${buildkitd_pid}" 2>/dev/null; then
-    kill "${buildkitd_pid}" 2>/dev/null || true
-    wait "${buildkitd_pid}" 2>/dev/null || true
+  if [[ -n "${buildkitd_pid:-}" ]]; then
+    if [[ "${used_sudo}" == "true" ]]; then
+      sudo pkill -TERM -P "${buildkitd_pid}" 2>/dev/null || true
+      sudo kill "${buildkitd_pid}" 2>/dev/null || true
+      wait "${buildkitd_pid}" 2>/dev/null || true
+    elif kill -0 "${buildkitd_pid}" 2>/dev/null; then
+      kill "${buildkitd_pid}" 2>/dev/null || true
+      wait "${buildkitd_pid}" 2>/dev/null || true
+    fi
   fi
   rm -f "${buildkit_log}"
   if [[ -n "${docker_tar}" ]]; then
@@ -117,7 +125,7 @@ cleanup() {
   fi
 }
 
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
 run_buildctl() {
   if ! buildctl "$@"; then

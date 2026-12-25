@@ -10,8 +10,8 @@
   `BASE_VERSION`, `BUILDER_IMAGE`/`BUILDER_VERSION` and `RUNTIME_IMAGE`/`RUNTIME_VERSION`.
 - A change MUST NOT skip a link, rename an image under `galaxioteam/`, or drop a tool or a Java line
   of the CI matrix (`java-version: ['17', '21']`, `tool: ['sbt', 'maven', 'gradle']` in
-  `.github/workflows/build.yml` and `pull-request-build.yml`) without a deliberate, announced
-  breaking change (Principle VI).
+  `.github/workflows/_build-images.yml`, called by `build.yml` and `pull-request-build.yml`) without
+  a deliberate, announced breaking change (Principle VI).
 - The root of the chain is `java.Dockerfile`, built `FROM debian:bookworm-slim`; `galaxioteam/galaxio`
   is not a base of the images that run tests.
 - One Dockerfile per role: `java.Dockerfile`, `gatling-{sbt,maven,gradle}-builder.Dockerfile`,
@@ -167,9 +167,9 @@ images break silently when one side changes alone.
 - Docker Hub credentials exist only as the repository secrets `DOCKER_USERNAME` and
   `DOCKER_PASSWORD`; no credential, token or registry password is committed or baked into an image
   layer.
-- Every job MUST declare minimal `permissions:`; `pull-request-build.yml` grants only `packages: read`
-  for GHCR cache pulls, `build.yml` grants `packages: write` for GHCR cache export, and only
-  `github-release` (the GitHub Release) in `build.yml` writes `contents`.
+- Every job MUST declare minimal `permissions:`; `pull-request-build.yml` grants only `contents: read`
+  and `packages: read` for GHCR cache pulls, `build.yml` grants `packages: write` for GHCR cache
+  export, and only `github-release` (the GitHub Release) in `build.yml` writes `contents`.
 
 Rationale: a secret in a published layer or a wider token in a job reaches everyone who can read the
 image or change the workflow.

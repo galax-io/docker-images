@@ -61,7 +61,7 @@ on:
 jobs:
   build-jdk:
     name: Build base-jdk ${{ matrix.java-version }}
-    if: ${{ inputs.jdk }}
+    if: ${{ inputs.jdk && (inputs.push_images || inputs.cache_export || !inputs.gatling_any) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -219,6 +219,7 @@ jobs:
             base_version="${RELEASE_VERSION}"
             extra_args=""
           else
+            : "${BASE_JDK_VERSION:?BASE_JDK_VERSION is required when jdk is false}"
             base_version="${BASE_JDK_VERSION}"
             extra_args=""
           fi
@@ -299,6 +300,7 @@ jobs:
           if [[ "${JDK_BUILT}" == "true" ]]; then
             base_version="${RELEASE_VERSION}"
           else
+            : "${BASE_JDK_VERSION:?BASE_JDK_VERSION is required when jdk is false}"
             base_version="${BASE_JDK_VERSION}"
           fi
 
@@ -368,6 +370,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Validate agent publish inputs
+        if: ${{ inputs.push_images && inputs.agent_builder }}
+        run: |
+          echo "agent_builder cannot be combined with push_images=true" >&2
+          exit 1
+
       - name: Log in to Docker Hub
         if: ${{ inputs.push_images && inputs.agent_runner }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -434,6 +442,8 @@ jobs:
           TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          : "${VERSION:?release_version is required}"
+          : "${TAG:?release_tag is required}"
           docker buildx imagetools create \
             --tag "${IMAGE}:${VERSION}" \
             --tag "${IMAGE}:${TAG}" \

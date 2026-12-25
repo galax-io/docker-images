@@ -48,6 +48,9 @@ printf 'PASS: pull-request-build.yml writes nothing to Docker Hub and runs scrip
 
 # 2. build.yml contract
 assert_contains "${BUILD_WORKFLOW}" "uses: ./.github/workflows/_build-images.yml" "build.yml must call _build-images.yml"
+assert_not_contains "${BUILD_WORKFLOW}" "workflow_dispatch" "build.yml must not expose workflow_dispatch"
+assert_contains "${BUILD_WORKFLOW}" "agent_builder: false" "build.yml must not build agent_builder"
+assert_contains "${BUILD_WORKFLOW}" "needs.changelog.result == 'success'" "build.yml github-release must require changelog success"
 assert_contains "${BUILD_WORKFLOW}" "push_images: \${{ startsWith(github.ref, 'refs/tags/') }}" "build.yml must push images only on refs/tags/*"
 assert_contains "${BUILD_WORKFLOW}" "group: \${{ startsWith(github.ref, 'refs/tags/') && 'release'" "build.yml must serialize releases with group release"
 assert_contains "${BUILD_WORKFLOW}" "cancel-in-progress: false" "build.yml must not cancel releases in progress"
@@ -75,7 +78,7 @@ bad_dockerhub_login="$(awk '
   /^  [a-z][a-z0-9-]*:$/ { flush(); job_push_guard = 0 }
   /^    if: \$\{\{ inputs\.push_images/ { job_push_guard = 1 }
   /^      - / { flush() }
-  /^        if: \$\{\{ inputs\.push_images/ { has_push_guard = 1 }
+  /^        if: \$\{\{ inputs\.push_images( &&| \}\})/ { has_push_guard = 1 }
   /uses: docker\/login-action@/ { seen_login = 1 }
   /registry: ghcr\.io/ { is_ghcr = 1 }
   END { flush(); print bad + 0 }

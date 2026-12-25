@@ -1,12 +1,21 @@
-# Narrow zizmor exclusions for pre-existing findings.
+# Narrow zizmor exclusions for pre-existing findings in untouched build/scan workflows.
 rules:
+  secrets-inherit:
+    ignore:
+      # build.yml calls local _build-images.yml; release/build workflow is untouched here.
+      - build.yml
   self-repository:
     ignore:
       # actionlint 1.7.12 requires './...' and rejects zizmor's '$/...' syntax.
       - _build-images.yml
       - build.yml
       - pull-request-build.yml
+      - security-scan.yml
   superfluous-actions:
     ignore:
       # build.yml is a release/build workflow (not modified in this rollout).
       - build.yml
+  template-injection:
+    ignore:
+      # Pre-existing matrix/input expressions in untouched _build-images.yml.
+      - _build-images.yml

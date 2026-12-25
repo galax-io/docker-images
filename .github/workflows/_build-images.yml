@@ -171,6 +171,33 @@ jobs:
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
+      - name: Prepare tool build args
+        env:
+          TOOL: ${{ matrix.tool }}
+          JAVA_VERSION: ${{ matrix.java-version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "JAVA_VERSION=${JAVA_VERSION}"
+            case "${TOOL}" in
+              sbt)
+                echo "SBT_VERSION=${SBT_VERSION}"
+                echo "GATLING_VERSION=${GATLING_VERSION}"
+                echo "GATLING_SBT_VERSION=${GATLING_SBT_VERSION}"
+                echo "PICATINNY_VERSION=${PICATINNY_VERSION}"
+                echo "GALAXIO_CLI_VERSION=${GALAXIO_CLI_VERSION}"
+                ;;
+              maven)
+                echo "MAVEN_VERSION=${MAVEN_VERSION}"
+                echo "GATLING_VERSION=${GATLING_VERSION}"
+                ;;
+              gradle)
+                echo "GRADLE_VERSION=${GRADLE_VERSION}"
+                echo "GATLING_VERSION=${GATLING_VERSION}"
+                ;;
+            esac
+          } >"${RUNNER_TEMP}/tool-build-args.txt"
+
       - name: Build builder locally
         env:
           TOOL: ${{ matrix.tool }}
@@ -196,17 +223,7 @@ jobs:
             extra_args=""
           fi
 
-          case "${TOOL}" in
-            sbt)
-              build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"$'\nSBT_VERSION='"${SBT_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"$'\nGATLING_SBT_VERSION='"${GATLING_SBT_VERSION}"$'\nPICATINNY_VERSION='"${PICATINNY_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"
-              ;;
-            maven)
-              build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"$'\nMAVEN_VERSION='"${MAVEN_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"
-              ;;
-            gradle)
-              build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"$'\nGRADLE_VERSION='"${GRADLE_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"
-              ;;
-          esac
+          build_args="BASE_VERSION=${base_version}"$'\n'"$(cat "${RUNNER_TEMP}/tool-build-args.txt")"
           if [[ -n "${extra_args}" ]]; then
             build_args="${build_args}"$'\n'"${extra_args}"
           fi
@@ -285,17 +302,7 @@ jobs:
             base_version="${BASE_JDK_VERSION}"
           fi
 
-          case "${TOOL}" in
-            sbt)
-              builder_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"$'\nSBT_VERSION='"${SBT_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"$'\nGATLING_SBT_VERSION='"${GATLING_SBT_VERSION}"$'\nPICATINNY_VERSION='"${PICATINNY_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"
-              ;;
-            maven)
-              builder_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"$'\nMAVEN_VERSION='"${MAVEN_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"
-              ;;
-            gradle)
-              builder_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${JAVA_VERSION}"$'\nGRADLE_VERSION='"${GRADLE_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"
-              ;;
-          esac
+          builder_args="BASE_VERSION=${base_version}"$'\n'"$(cat "${RUNNER_TEMP}/tool-build-args.txt")"
 
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder" \
             IMAGE_TAGS="${image_tags}" \

@@ -102,9 +102,8 @@ printf 'PASS: _build-images.yml filters comments when loading versions.env into 
 assert_not_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "USER root" "gatling-debug.Dockerfile must not use USER root"
 printf 'PASS: gatling-debug.Dockerfile has no USER root\n'
 
-# 8. The Gatling chain is built, tested and published: its jobs, and the images and tags of a release.
 job_of() { # job
-  awk -v job="  $1:" '$0 == job { found = 1; print; next } found && /^  [^ ]/ { exit } found { print }' "${REUSABLE_WORKFLOW}"
+  awk -v job="  $1:" '$0 == job { found = 1; print; next } found && /^  [^ #]/ { exit } found { print }' "${REUSABLE_WORKFLOW}"
 }
 
 assert_job_has() { # job, text
@@ -128,8 +127,6 @@ for role in builder runtime debug; do
 done
 printf 'PASS: _build-images.yml builds, tests and publishes the Gatling chain\n'
 
-# 9. Removed agent images must not reappear: not in a workflow or an action, nor anywhere else in the repository. The
-#    pattern does not match itself, so this file needs no exception.
 AGENT_IMAGES='agent[-_](runner|builder)'
 for f in "${REPO_ROOT}"/.github/workflows/*.yml "${REPO_ROOT}"/.github/actions/*/action.yml; do
   if found="$(grep -nE "galaxio-agent|agent-java|${AGENT_IMAGES}" "${f}")"; then

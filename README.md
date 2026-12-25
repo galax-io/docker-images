@@ -50,7 +50,7 @@ This document is structured into three sections by reader need:
 Defined in `java.Dockerfile`.
 
 - **Base OS:** `debian:bookworm-slim`
-- **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, and `man`, installed at `/opt/java/openjdk`
+- **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, `man`, and `jmods`, installed at `/opt/java/openjdk`
 - **Installed packages:** `bash`, `ca-certificates`, `curl`
 - **Bundled CLI:** `galaxio` (`0.21.0`) at `/usr/local/bin/galaxio`, verified by SHA-256 checksum during build
 - **User and workdir:** `nonroot:nonroot` (`65532:65532`), shell `/usr/sbin/nologin`, `WORKDIR /home/nonroot`
@@ -94,7 +94,7 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the matching `gatling-{sbt,maven,gradle}-builder` image.
 
-- **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (default `latest`)
+- **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (required)
 - **Added environment:** `BUILDER_TOOL=${BUILDER_TOOL}`
 - **Inherited state:** JDK, build tool, `galaxio` CLI, warmed caches, `WORKDIR /home/nonroot`, `USER nonroot:nonroot` (`65532:65532`)
 - **Entrypoint:** `["/bin/bash", "-c"]` — pass the shell command as a single string argument
@@ -104,7 +104,7 @@ Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the 
 
 Built from `gatling-debug.Dockerfile` on top of the matching `gatling-{sbt,maven,gradle}-runtime` image.
 
-- **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (default `latest`)
+- **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (required)
 - **Added utilities:** `curl`, `git`, `jq`, `nc` (`netcat` symlink), `ps` (`procps`) copied with their `x86_64-linux-gnu` shared libraries
 - **Inherited state:** identical `ENTRYPOINT ["/bin/bash", "-c"]`, `CMD`, `USER nonroot:nonroot` (`65532:65532`), and warmed caches from the parent runtime image
 
@@ -415,6 +415,57 @@ USER nonroot:nonroot
 ```
 
 Reference the resulting image in `tenant.yaml` under `spec.sandbox.image`. Keep all runner CLIs at their existing paths and versions, leave `WORKDIR` unset, and return to `USER nonroot:nonroot` (`65532`); the SDLC engine runs the sandbox as UID `65532` and rejects an image that lacks a required CLI or changes its version.
+
+---
+
+## Security, verification, and supply chain
+
+Every published image is built with pinned, digest-verified inputs, verified as non-root UID `65532` (both OCI `config.User` and runtime `id -u`), checked against compressed size and layer budgets, and scanned with Trivy (`CRITICAL,HIGH`, fixable) before any release tag is pushed to Docker Hub. A weekly scheduled workflow (`.github/workflows/security-scan.yml`) re-scans the latest published immutable tag of each image and uploads SARIF results to GitHub Security.
+
+Release publishing runs only in dedicated `publish-*` jobs bound to the `production` GitHub environment. Each published digest is keyless-signed with `cosign` (GitHub Actions OIDC), attested with an SPDX JSON SBOM (`anchore/sbom-action`), and attested with SLSA build provenance (`actions/attest-build-provenance`). Each image carries `org.opencontainers.image.source`, `org.opencontainers.image.revision`, and `org.opencontainers.image.created` labels.
+
+### Verify a published image
+
+Replace `<image>:<tag>` with a published release tag (for example `galaxioteam/gatling-maven-runtime:21-0.3.31`):
+
+```bash
+# 1. Verify keyless cosign signature
+cosign verify \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>:<tag>
+
+# 2. Verify SPDX SBOM attestation
+cosign verify-attestation \
+  --type spdxjson \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>:<tag>
+
+# 3. Verify SLSA build provenance
+gh attestation verify "oci://<image>:<tag>" --owner galax-io
+```
+
+For `galaxioteam/galaxio-agent-runner:<version>`, the SPDX SBOM attestation is attached to each per-platform manifest (`<version>-amd64`, `<version>-arm64`), while the multi-arch index carries the `cosign` signature and SLSA provenance attestation.
+
+### Image size budgets and BuildKit cache hit expectations
+
+Configured in `.github/image-budgets.env` and enforced by `.github/scripts/verify-image.sh`. Exceeding the compressed size or layer budget fails CI; falling below the BuildKit cached-step threshold emits a workflow warning and prints the build duration and hit ratio in the job summary.
+
+| Image role | Max compressed size (MB) | Max layers | Min BuildKit cache hits |
+|---|---:|---:|---:|
+| `base-jdk` | 160 | 12 | 50% |
+| `gatling-maven-builder` | 260 | 20 | 50% |
+| `gatling-maven-runtime` | 260 | 22 | 50% |
+| `gatling-maven-debug` | 310 | 26 | 50% |
+| `gatling-gradle-builder` | 390 | 20 | 50% |
+| `gatling-gradle-runtime` | 390 | 22 | 50% |
+| `gatling-gradle-debug` | 440 | 26 | 50% |
+| `gatling-sbt-builder` | 750 | 22 | 50% |
+| `gatling-sbt-runtime` | 750 | 24 | 50% |
+| `gatling-sbt-debug` | 800 | 28 | 50% |
+| `galaxio-agent-runner` | 700 | 25 | 50% |
+| `galaxio-agent-builder` | 2600 | 40 | 50% |
 
 ---
 

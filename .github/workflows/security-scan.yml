@@ -1,0 +1,108 @@
+name: Scheduled Security Scan
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan-published:
+    name: Rescan ${{ matrix.repo }} (${{ matrix.java || 'multi' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: base-jdk
+            java: '17'
+          - repo: base-jdk
+            java: '21'
+          - repo: gatling-sbt-builder
+            java: '17'
+          - repo: gatling-sbt-builder
+            java: '21'
+          - repo: gatling-sbt-runtime
+            java: '17'
+          - repo: gatling-sbt-runtime
+            java: '21'
+          - repo: gatling-sbt-debug
+            java: '17'
+          - repo: gatling-sbt-debug
+            java: '21'
+          - repo: gatling-maven-builder
+            java: '17'
+          - repo: gatling-maven-builder
+            java: '21'
+          - repo: gatling-maven-runtime
+            java: '17'
+          - repo: gatling-maven-runtime
+            java: '21'
+          - repo: gatling-maven-debug
+            java: '17'
+          - repo: gatling-maven-debug
+            java: '21'
+          - repo: gatling-gradle-builder
+            java: '17'
+          - repo: gatling-gradle-builder
+            java: '21'
+          - repo: gatling-gradle-runtime
+            java: '17'
+          - repo: gatling-gradle-runtime
+            java: '21'
+          - repo: gatling-gradle-debug
+            java: '17'
+          - repo: gatling-gradle-debug
+            java: '21'
+          - repo: galaxio-agent-runner
+            java: ''
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve latest published tag
+        id: tag
+        env:
+          REPO: ${{ matrix.repo }}
+          JAVA: ${{ matrix.java }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${JAVA}" ]]; then
+            pattern="^${JAVA}-[0-9]+\\.[0-9]+\\.[0-9]+$"
+            category="${REPO}-${JAVA}-published"
+          else
+            pattern="^[0-9]+\\.[0-9]+\\.[0-9]+$"
+            category="${REPO}-published"
+          fi
+          tag="$(
+            curl -fsSL "https://hub.docker.com/v2/repositories/galaxioteam/${REPO}/tags/?page_size=100" |
+              jq -r --arg re "${pattern}" '.results[].name | select(test($re))' |
+              sort -V |
+              tail -n 1
+          )"
+          if [[ -z "${tag}" ]]; then
+            echo "::warning::No published tag matching ${pattern} found for galaxioteam/${REPO}"
+            echo "found=false" >>"${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "found=true" >>"${GITHUB_OUTPUT}"
+          echo "image_ref=galaxioteam/${REPO}:${tag}" >>"${GITHUB_OUTPUT}"
+          echo "category=${category}" >>"${GITHUB_OUTPUT}"
+
+      - name: Scan published image
+        if: ${{ steps.tag.outputs.found == 'true' }}
+        uses: ./.github/actions/scan-image
+        with:
+          image-ref: ${{ steps.tag.outputs.image_ref }}
+          sarif-category: ${{ steps.tag.outputs.category }}
+          upload-sarif: 'true'

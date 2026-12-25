@@ -77,6 +77,7 @@ jobs:
             tests/test_run_gatling_simulation.sh \
             tests/test_runtime_smoke_unit.sh \
             tests/test_sbt_warmup.sh \
+            tests/test_verify_image.sh \
             scripts/*_test.sh \
             .githooks/*_test.sh; do
             echo "==> ${t}"
@@ -93,6 +94,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      security-events: write
     uses: ./.github/workflows/_build-images.yml
     with:
       jdk: ${{ needs.changes.outputs.jdk == 'true' }}

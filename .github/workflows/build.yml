@@ -57,6 +57,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/_build-images.yml
     with:
       jdk: ${{ needs.prepare.outputs.jdk == 'true' }}
@@ -69,9 +72,7 @@ jobs:
       release_version: ${{ needs.prepare.outputs.release_version }}
       release_tag: ${{ needs.prepare.outputs.release_tag }}
       base_jdk_version: ${{ needs.prepare.outputs.base_jdk_version }}
-    secrets:
-      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+    secrets: inherit
 
   changelog:
     name: Generate Changelog

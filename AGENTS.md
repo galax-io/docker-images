@@ -16,7 +16,7 @@ Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; Git
 
 ```bash
 # hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt shellcheck hadolint); the hook runs lefthook.yml, CI checks the same
-# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_inputs,check_spdx_headers,detect_scope,integration_commands,pull_request_build,run_gatling_simulation,runtime_smoke_unit,sbt_warmup}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
+# test          rc=0; for t in tests/test_{build_agent_builder,build_agent_runner,buildkit_build,check_inputs,check_spdx_headers,detect_scope,integration_commands,pull_request_build,run_gatling_simulation,runtime_smoke_unit,sbt_warmup,verify_image}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
 # build         scripts/build-agent-runner.sh, then scripts/build-agent-builder.sh
 # smoke         tests/test_runtime_smoke.sh <image>
 # integration   tests/test_integration.sh <image> [image-type]
@@ -27,7 +27,7 @@ A change is done when the tests above pass and the jobs of `lefthook.yml`, the f
 
 ## Structure
 
-`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `galaxio-agent-runner.Dockerfile`, `galaxio-agent-builder.Dockerfile` -> the agent images; `resources/` -> files the builds copy in (sbt warmup, `java` wrapper); `.github/versions.env` -> shared CI versions and cache ref; `.github/actions/` -> composite actions (BuildKit setup); `.github/scripts/` -> the BuildKit helper, scope detector and SPDX check; `.github/workflows/` -> builds, reusable `_build-images.yml`, release and checks; `scripts/` -> local builds of the agent images, the checks of the rules files and of the Spec Kit kit, the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
+`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `galaxio-agent-runner.Dockerfile`, `galaxio-agent-builder.Dockerfile` -> the agent images; `resources/` -> files the builds copy in (sbt warmup, `java` wrapper); `.github/versions.env` -> shared CI versions and cache ref; `.github/image-budgets.env` -> per-role size, layer, and cache-hit budgets; `.trivyignore.yaml` -> expiring Trivy ignore policy; `.github/actions/` -> composite actions (BuildKit setup, Trivy scan, cosign/SBOM/provenance); `.github/scripts/` -> BuildKit helper, image verification, scope detector, inputs check, and SPDX check; `.github/workflows/` -> builds, reusable `_build-images.yml`, release, scheduled security rescan, and checks; `scripts/` -> local builds of the agent images, the checks of the rules files and of the Spec Kit kit, the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
 
 ## Architecture
 
@@ -93,7 +93,7 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - `COPY --link` with `--chown=65532:65532` (numeric only — `--link` can't resolve named users like `nonroot:nonroot`)
 - `RUN --mount=type=cache,target=/var/cache/apt,sharing=locked` for apt
 - Warmup stage = `FROM` official tool image (`maven:`, `gradle:`, `sbtscala/`) — never `FROM debian:bookworm-slim` with JDK copied in, never `FROM base-jdk AS jdk-src` + `COPY` into the warmup
-- Strip docs, man and locale in final stages; leave no JDK `src.zip`, `demo` or `man` in an image
+- Strip docs, man and locale in final stages; leave no JDK `src.zip`, `demo`, `man` or `jmods` in an image
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
 - Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env` (`bash .github/scripts/check-inputs.sh` verifies sync and digests)

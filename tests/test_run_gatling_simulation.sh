@@ -80,11 +80,15 @@ if simulation success an/image:tag ant; then fail 'an unknown build tool is a su
 if simulation success; then fail 'a missing image is a success'; fi
 printf 'PASS: wrong arguments fail\n'
 
+step="$(awk '/^      - name: Run Gatling BasicSimulation smoke test$/ { found = 1; next }
+  found && /^(      - |  [^ ])/ { exit } found' "${REPO_ROOT}/.github/workflows/_build-images.yml")"
+# shellcheck disable=SC2016
+grep -qxF '        run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"' <<<"${step}" ||
+  fail "_build-images.yml: the smoke test does not run tests/run_gatling_simulation.sh"
+printf 'PASS: _build-images.yml runs the simulation through the script\n'
+
 for workflow in build.yml pull-request-build.yml; do
-  step="$(awk '/^      - name: Run Gatling BasicSimulation smoke test$/ { found = 1; next }
-    found && /^(      - |  [^ ])/ { exit } found' "${REPO_ROOT}/.github/workflows/${workflow}")"
-  # shellcheck disable=SC2016
-  grep -qxF '        run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"' <<<"${step}" ||
-    fail "${workflow}: the smoke test does not run tests/run_gatling_simulation.sh"
-  printf 'PASS: %s runs the simulation through the script\n' "${workflow}"
+  grep -qF 'uses: ./.github/workflows/_build-images.yml' "${REPO_ROOT}/.github/workflows/${workflow}" ||
+    fail "${workflow}: does not call _build-images.yml"
+  printf 'PASS: %s calls _build-images.yml\n' "${workflow}"
 done

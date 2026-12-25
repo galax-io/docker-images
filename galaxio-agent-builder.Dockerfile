@@ -12,7 +12,7 @@ ARG RUNNER_IMAGE=galaxioteam/galaxio-agent-runner:local
 # The JDK is Temurin's, on the runner's Ubuntu release. Pinned by the digest of its index, which holds amd64 and arm64.
 ARG JDK=eclipse-temurin:25-jdk-noble@sha256:4ddc1a8bdaf283421df5487411aff10b797ccf1e06a339041005114c8f489b5c
 ARG JAVA_VERSION=25
-ARG SBT_VERSION=1.13.1
+ARG SBT_VERSION=1.13.2
 ARG MAVEN_VERSION=3.9.16
 ARG GRADLE_VERSION=9.9.3
 ARG GO_VERSION=1.27.4
@@ -56,7 +56,7 @@ EOF
 # publisher's: a file beside the release, or the digest of the release's asset.
 FROM fetch AS sbt
 ARG SBT_VERSION
-ARG SBT_SHA256=4a20e36c1642b6d5be34ef641d2ed6c8c0d464e6145283730d5566716e4083be
+ARG SBT_SHA256=074d603e6ffded274e59d90e717de785c6912538b477e84f2443124eecb65025
 RUN <<'EOF'
 set -euo pipefail
 fetched "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" /tmp/sbt.tgz "${SBT_SHA256}"

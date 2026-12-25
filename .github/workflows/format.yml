@@ -43,9 +43,9 @@ jobs:
 
       - name: Install hadolint (pinned)
         env:
-          HADOLINT_VERSION: v2.16.1
+          HADOLINT_VERSION: v2.17.0
           # SHA-256 of hadolint-linux-x86_64 of that release — update when bumping HADOLINT_VERSION.
-          HADOLINT_CHECKSUM: a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+          HADOLINT_CHECKSUM: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
         run: |
           set -euo pipefail
           curl -fsSL "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64" -o /tmp/hadolint

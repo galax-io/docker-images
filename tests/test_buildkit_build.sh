@@ -32,12 +32,23 @@ if [[ "\${1:-}" == "--addr" && "\${3:-}" == "debug" && "\${4:-}" == "workers" ]]
   exit 0
 fi
 printf '%s\n' "\$@" > "${args_file}"
+if [[ "\${MOCK_BUILDCTL_FAIL:-false}" == "true" ]]; then
+  exit 42
+fi
 EOF
 chmod +x "${mockbin}/buildctl"
+
+cat >"${mockbin}/docker" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'docker %s\n' "\$*" >> "${log_file}"
+EOF
+chmod +x "${mockbin}/docker"
 
 cat >"${mockbin}/buildkitd" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+echo "mock-buildkitd-diagnostic-line"
 sleep 30
 EOF
 chmod +x "${mockbin}/buildkitd"
@@ -50,6 +61,7 @@ chmod +x "${mockbin}/buildkitd"
     DOCKERFILE_PATH='Dockerfile' \
     CACHE_REF='docker.io/example/cache:app' \
     BUILDKITD_BIN="${mockbin}/buildkitd" \
+    BUILDKITD_USE_SUDO='false' \
     BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
     bash "${SCRIPT}"
 )
@@ -72,15 +84,15 @@ printf 'PASS: buildkit helper multi-tag output\n'
     DOCKERFILE_PATH='Dockerfile' \
     CACHE_REF='docker.io/example/cache:app' \
     BUILDKITD_BIN="${mockbin}/buildkitd" \
+    BUILDKITD_USE_SUDO='false' \
     BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
     PUSH_IMAGE='false' \
     bash "${SCRIPT}"
 )
 
 assert_file_contains "${args_file}" "push=false"
-
-printf 'PASS: buildkit helper respects PUSH_IMAGE=false\n'
 assert_file_contains "${args_file}" "--export-cache"
+printf 'PASS: buildkit helper respects PUSH_IMAGE=false\n'
 
 : >"${log_file}"
 : >"${args_file}"
@@ -93,6 +105,7 @@ assert_file_contains "${args_file}" "--export-cache"
     DOCKERFILE_PATH='Dockerfile' \
     CACHE_REF='docker.io/example/cache:app' \
     BUILDKITD_BIN="${mockbin}/buildkitd" \
+    BUILDKITD_USE_SUDO='false' \
     BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
     PUSH_IMAGE='false' \
     CACHE_EXPORT='false' \
@@ -118,6 +131,7 @@ unpublished() {
       DOCKERFILE_PATH='Dockerfile' \
       CACHE_REF='docker.io/example/cache:app' \
       BUILDKITD_BIN="${mockbin}/buildkitd" \
+      BUILDKITD_USE_SUDO='false' \
       BUILDKIT_ADDR='tcp://127.0.0.1:1234' \
       PUSH_IMAGE='false' \
       CACHE_EXPORT='false' \
@@ -156,6 +170,62 @@ fi
 [[ ! -s "${args_file}" ]] || fail "expected no build on a layout with no image"
 
 printf 'PASS: buildkit helper refuses an OCI layout with no image\n'
+
+# DOCKER_LOAD=true exports type=docker tar and calls docker load -i.
+unpublished DOCKER_LOAD='true'
+assert_file_contains "${args_file}" "type=docker,name=docker.io/example/app:latest,dest="
+assert_file_contains "${log_file}" "docker load -i "
+if grep -F -- 'type=image' "${args_file}" >/dev/null; then
+  fail "expected type=docker instead of type=image with DOCKER_LOAD=true"
+fi
+printf 'PASS: buildkit helper loads image into docker for DOCKER_LOAD=true\n'
+
+# DOCKER_LOAD=true refuses PUSH_IMAGE=true.
+if unpublished DOCKER_LOAD='true' PUSH_IMAGE='true' >/dev/null 2>&1; then
+  fail "expected DOCKER_LOAD=true to be refused when PUSH_IMAGE=true"
+fi
+printf 'PASS: buildkit helper refuses DOCKER_LOAD=true when PUSH_IMAGE=true\n'
+
+# OCI_LAYOUT_DIR + DOCKER_LOAD=true runs buildctl twice (OCI layout, then docker load) without exporting cache twice.
+both_layout="${tmpdir}/both-oci"
+unpublished OCI_LAYOUT_DIR="${both_layout}" DOCKER_LOAD='true' CACHE_EXPORT='true'
+build_calls="$(grep -c ' build --frontend=dockerfile.v0 ' "${log_file}")"
+[[ "${build_calls}" -eq 2 ]] || fail "expected 2 buildctl build calls for OCI_LAYOUT_DIR + DOCKER_LOAD, got ${build_calls}"
+assert_file_contains "${log_file}" "type=oci,dest=${both_layout},tar=false"
+assert_file_contains "${log_file}" "type=docker,name=docker.io/example/app:latest,dest="
+assert_file_contains "${log_file}" "docker load -i "
+export_calls="$(grep -c -- '--export-cache' "${log_file}")"
+[[ "${export_calls}" -eq 1 ]] || fail "expected --export-cache only on the first buildctl call, got ${export_calls}"
+printf 'PASS: buildkit helper writes OCI layout and loads docker tar without double cache export\n'
+
+# When buildctl fails, buildkitd log is surfaced on stderr.
+err_file="${tmpdir}/buildkit.stderr"
+if unpublished MOCK_BUILDCTL_FAIL='true' >/dev/null 2>"${err_file}"; then
+  fail "expected buildctl failure to fail buildkit-build.sh"
+fi
+assert_file_contains "${err_file}" "mock-buildkitd-diagnostic-line"
+printf 'PASS: buildkit helper prints buildkitd log on buildctl failure\n'
+
+# When running with BUILDKITD_USE_SUDO=true, cleanup terminates the daemon via sudo.
+sudo_log="${tmpdir}/sudo.log"
+cat >"${mockbin}/sudo" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "${sudo_log}"
+if [[ "\${1:-}" == "kill" || "\${1:-}" == "pkill" ]]; then
+  exit 0
+fi
+if [[ "\${1:-}" == "-E" ]]; then
+  shift
+fi
+exec "\$@"
+EOF
+chmod +x "${mockbin}/sudo"
+: >"${sudo_log}"
+unpublished BUILDKITD_USE_SUDO='true'
+assert_file_contains "${sudo_log}" "-E ${mockbin}/buildkitd"
+assert_file_contains "${sudo_log}" "kill "
+printf 'PASS: buildkit helper stops sudo-launched buildkitd with sudo kill\n'
 
 spdx_header='# SPDX-License-Identifier: Apache-2.0'
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "expected the shebang of ${SCRIPT} to stay on line 1"

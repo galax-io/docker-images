@@ -1,21 +1,28 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
-ARG SBT_VERSION=1.11.3
+ARG BASE_IMAGE=galaxioteam/base-jdk
+ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
+ARG SBT_VERSION=1.13.2
+ARG SCALA_VERSION=2.13.18
+# SHA256 checksum of Scala binary release for verification.
+ARG SCALA_CHECKSUM=1834d09fd5c78ec77e9a933ab76c724280a8ec9595a332a6112823787a9ac3e6
 ARG GATLING_VERSION=3.13.5
 ARG GATLING_SBT_VERSION=4.18.1
-ARG PICATINNY_VERSION=1.12.3
-ARG GALAXIO_CLI_VERSION=0.6.1
+ARG PICATINNY_VERSION=1.31.0
+ARG GALAXIO_CLI_VERSION=0.21.0
 # SHA256 checksum of galaxio-cli binary release for verification.
 # See: https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea
+ARG GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5
 
 # Warmup: official sbt image (has JDK + sbt + scala + bash + curl)
 # Uses `galaxio template init` with all plugins (kafka, jdbc, amqp) enabled
 # to warm the real dependency graph into Coursier cache
-FROM sbtscala/scala-sbt:eclipse-temurin-21.0.7_6_${SBT_VERSION}_2.13.16 AS warmup
+FROM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_${SBT_VERSION}_${SCALA_VERSION} AS warmup
 
 ARG SBT_VERSION
+ARG SCALA_VERSION
+ARG SCALA_CHECKSUM
 ARG GATLING_VERSION
 ARG GATLING_SBT_VERSION
 ARG PICATINNY_VERSION
@@ -45,7 +52,14 @@ RUN curl -fsSL \
     echo "${GALAXIO_CLI_CHECKSUM}  /tmp/galaxio.tar.gz" | sha256sum -c - && \
     tar -xz -C /usr/local/bin -f /tmp/galaxio.tar.gz galaxio && \
     chmod 0755 /usr/local/bin/galaxio && \
-    rm -f /tmp/galaxio.tar.gz
+    rm -f /tmp/galaxio.tar.gz && \
+    curl -fsSL \
+      "https://github.com/scala/scala/releases/download/v${SCALA_VERSION}/scala-${SCALA_VERSION}.tgz" \
+      -o /tmp/scala.tgz && \
+    echo "${SCALA_CHECKSUM}  /tmp/scala.tgz" | sha256sum -c - && \
+    tar -xz -C /usr/share -f /tmp/scala.tgz && \
+    mv "/usr/share/scala-${SCALA_VERSION}" /usr/share/scala && \
+    rm -f /tmp/scala.tgz
 
 USER sbtuser
 WORKDIR /home/sbtuser
@@ -62,7 +76,7 @@ RUN chmod +x /home/sbtuser/sbt-warmup.sh && \
     find /home/sbtuser/.cache/ -name "*.lock" -type f -delete
 
 
-FROM galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VERSION}
+FROM ${BASE_REF}
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"

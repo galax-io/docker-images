@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
-ARG GRADLE_VERSION=8.10.2
+ARG BASE_IMAGE=galaxioteam/base-jdk
+ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
+ARG GRADLE_VERSION=8.14.9
 ARG GATLING_VERSION=3.13.5
 
 # Warmup: official gradle image (has JDK + gradle + bash, runs as 'gradle' user)
@@ -75,7 +77,7 @@ RUN cd project && \
     cd .. && rm -rf project /home/gradle/.gradle/daemon
 
 
-FROM galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VERSION}
+FROM ${BASE_REF}
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"

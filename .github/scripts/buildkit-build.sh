@@ -12,9 +12,11 @@ CONTEXT_DIR="${CONTEXT_DIR:-.}"
 PUSH_IMAGE="${PUSH_IMAGE:-true}"
 # false: the build writes no cache to the registry; with PUSH_IMAGE=false it writes nothing there.
 CACHE_EXPORT="${CACHE_EXPORT:-true}"
+DOCKER_LOAD="${DOCKER_LOAD:-false}"
 OUTPUT_FLAGS="${OUTPUT_FLAGS:-oci-mediatypes=true,name-canonical=true,push=${PUSH_IMAGE}}"
 BUILDKIT_ADDR="${BUILDKIT_ADDR:-tcp://127.0.0.1:1234}"
 BUILDKITD_BIN="${BUILDKITD_BIN:-/usr/local/bin/buildkitd}"
+BUILDKITD_USE_SUDO="${BUILDKITD_USE_SUDO:-auto}"
 
 non_empty_lines() {
   printf '%s\n' "$1" | sed '/^[[:space:]]*$/d'
@@ -51,7 +53,13 @@ if [[ -n "${OCI_LAYOUT_DIR:-}" ]]; then
   image_output="type=oci,dest=${OCI_LAYOUT_DIR},tar=false"
 fi
 
-buildctl_args=(
+# DOCKER_LOAD: export a Docker-format tarball and load it into the local Docker daemon.
+if [[ "${DOCKER_LOAD}" == "true" && "${PUSH_IMAGE}" != "false" ]]; then
+  echo "DOCKER_LOAD needs PUSH_IMAGE=false" >&2
+  exit 1
+fi
+
+common_buildctl_args=(
   --addr "${BUILDKIT_ADDR}"
   build
   --frontend=dockerfile.v0
@@ -59,16 +67,11 @@ buildctl_args=(
   --local "dockerfile=${CONTEXT_DIR}"
   --opt "filename=${DOCKERFILE_PATH}"
   --import-cache "type=registry,ref=${CACHE_REF}"
-  --output "${image_output}"
 )
-
-if [[ "${CACHE_EXPORT}" == "true" ]]; then
-  buildctl_args+=(--export-cache "type=registry,ref=${CACHE_REF},mode=max,image-manifest=true,oci-mediatypes=true")
-fi
 
 if [[ -n "${BUILD_ARGS:-}" ]]; then
   while IFS= read -r build_arg; do
-    buildctl_args+=(--opt "build-arg:${build_arg}")
+    common_buildctl_args+=(--opt "build-arg:${build_arg}")
   done < <(non_empty_lines "${BUILD_ARGS}")
 fi
 
@@ -81,8 +84,13 @@ if [[ -n "${OCI_CONTEXT:-}" ]]; then
       echo "No image in the OCI layout ${layout} of ${name}" >&2
       exit 1
     fi
-    buildctl_args+=(--oci-layout "${name}=${layout}" --opt "context:${name}=oci-layout://${name}@${digest}")
+    common_buildctl_args+=(--oci-layout "${name}=${layout}" --opt "context:${name}=oci-layout://${name}@${digest}")
   done < <(non_empty_lines "${OCI_CONTEXT}")
+fi
+
+cache_export_args=()
+if [[ "${CACHE_EXPORT}" == "true" ]]; then
+  cache_export_args+=(--export-cache "type=registry,ref=${CACHE_REF},mode=max,image-manifest=true,oci-mediatypes=true")
 fi
 
 echo "Building ${IMAGE_NAME} from ${DOCKERFILE_PATH}"
@@ -90,29 +98,60 @@ printf 'Tags:\n%s\n' "${IMAGE_TAGS}"
 printf 'Cache ref: %s\n' "${CACHE_REF}"
 
 buildkit_log="$(mktemp)"
+docker_tar=""
+used_sudo="false"
 buildkitd_cmd=("${BUILDKITD_BIN}" --addr "${BUILDKIT_ADDR}")
 
-if [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
+if [[ "${BUILDKITD_USE_SUDO}" != "false" && "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
   buildkitd_cmd=(sudo -E "${buildkitd_cmd[@]}")
+  used_sudo="true"
 fi
 
 # shellcheck disable=SC2329
 cleanup() {
-  if [[ -n "${buildkitd_pid:-}" ]] && kill -0 "${buildkitd_pid}" 2>/dev/null; then
-    kill "${buildkitd_pid}" 2>/dev/null || true
-    wait "${buildkitd_pid}" 2>/dev/null || true
+  if [[ -n "${buildkitd_pid:-}" ]]; then
+    if [[ "${used_sudo}" == "true" ]]; then
+      sudo pkill -TERM -P "${buildkitd_pid}" 2>/dev/null || true
+      sudo kill "${buildkitd_pid}" 2>/dev/null || true
+      wait "${buildkitd_pid}" 2>/dev/null || true
+    elif kill -0 "${buildkitd_pid}" 2>/dev/null; then
+      kill "${buildkitd_pid}" 2>/dev/null || true
+      wait "${buildkitd_pid}" 2>/dev/null || true
+    fi
   fi
   rm -f "${buildkit_log}"
+  if [[ -n "${docker_tar}" ]]; then
+    rm -f "${docker_tar}"
+  fi
 }
 
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
+
+run_buildctl() {
+  if ! buildctl "$@"; then
+    cat "${buildkit_log}" >&2
+    return 1
+  fi
+}
 
 "${buildkitd_cmd[@]}" >"${buildkit_log}" 2>&1 &
 buildkitd_pid=$!
 
 for ((attempt = 0; attempt < 30; attempt++)); do
   if buildctl --addr "${BUILDKIT_ADDR}" debug workers >/dev/null 2>&1; then
-    buildctl "${buildctl_args[@]}"
+    if [[ "${DOCKER_LOAD}" == "true" ]]; then
+      docker_tar="$(mktemp)"
+      docker_output="type=docker,name=${image_refs[0]},dest=${docker_tar}"
+      if [[ -n "${OCI_LAYOUT_DIR:-}" ]]; then
+        run_buildctl "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"}
+        run_buildctl "${common_buildctl_args[@]}" --output "${docker_output}"
+      else
+        run_buildctl "${common_buildctl_args[@]}" --output "${docker_output}" ${cache_export_args[@]+"${cache_export_args[@]}"}
+      fi
+      docker load -i "${docker_tar}"
+    else
+      run_buildctl "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"}
+    fi
     exit 0
   fi
   sleep 1

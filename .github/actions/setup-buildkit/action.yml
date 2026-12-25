@@ -1,0 +1,36 @@
+name: Set up BuildKit
+description: Download, verify, and install pinned buildctl and buildkitd from .github/versions.env.
+inputs:
+  arch:
+    description: Target CPU architecture (amd64 or arm64).
+    required: false
+    default: amd64
+runs:
+  using: composite
+  steps:
+    - name: Install BuildKit
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source .github/versions.env
+        case "${ARCH}" in
+          amd64) checksum="${BUILDKIT_CHECKSUM}" ;;
+          arm64) checksum="${BUILDKIT_CHECKSUM_ARM64}" ;;
+          *)
+            echo "unsupported architecture: ${ARCH}" >&2
+            exit 1
+            ;;
+        esac
+        curl -fsSL \
+          "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" \
+          -o /tmp/buildkit.tgz
+        echo "${checksum}  /tmp/buildkit.tgz" | sha256sum -c -
+        tmp_dir="$(mktemp -d)"
+        tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
+        sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
+        sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
+        rm -rf "${tmp_dir}" /tmp/buildkit.tgz
+        buildctl --version

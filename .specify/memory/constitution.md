@@ -38,12 +38,13 @@ tells users to run with dropped capabilities and no privilege escalation.
 
 - Every binary fetched over the network during a build or a CI job MUST be checked against a SHA-256
   before use: `galaxio-cli` with `GALAXIO_CLI_CHECKSUM` and `sha256sum -c` (`java.Dockerfile`,
-  `gatling-sbt-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` in both build workflows.
+  `gatling-sbt-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` and `BUILDKIT_CHECKSUM_ARM64`
+  in `.github/versions.env`.
   Bumping a version MUST bump its checksum in the same change. The agent runner's package archives MAY be checked
   against the SHA-512 their registry publishes and the orchestrator's lockfile pins.
 - Tool versions (`GATLING_VERSION`, `GATLING_SBT_VERSION`, `SBT_VERSION`, `PICATINNY_VERSION`,
   `GALAXIO_CLI_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`) MUST change together in the Dockerfile
-  `ARG` defaults and the `env:` blocks of both `build.yml` and `pull-request-build.yml`; a version
+  `ARG` defaults and `.github/versions.env`; a version
   present in only some of these places is a violation.
 - Upstream base images MUST be named with an explicit version tag. `latest` MUST NOT be used as a
   parent at all, neither for an external image nor in this repository's own chain: a chain argument
@@ -62,7 +63,7 @@ and release builds.
   `man`, and `/usr/share/{doc,man,info,locale}` stay out of final images.
 - apt in a build MUST use `RUN --mount=type=cache,target=/var/cache/apt,sharing=locked`.
 - CI images MUST be built through `.github/scripts/buildkit-build.sh` (registry cache in
-  `galaxioteam/buildkit-cache`), not `docker build`.
+  `ghcr.io/galax-io/docker-images-cache`), not `docker build`.
 
 Rationale: the size and attack surface of the published images are the point of this repository.
 
@@ -81,15 +82,16 @@ Rationale: containers built from these images must not re-download dependencies 
 ### VI. Published tags are never overwritten
 
 - Registry limits are a budget. Docker Hub pull and push limits are shared by every build, and a
-  storm of pushes and pulls during active development exhausts them. Pull request builds MUST NOT
-  push images or caches to Docker Hub. Today they push `<java>-<commit sha>` tags and `-pr` cache
-  refs; that is a deviation, tracked by galax-io/galaxio-sdlc-backlog#291 together with the rework of
-  the CI. Until it is removed, a pull request build MUST NOT push or overwrite a version tag or the
-  moving `<java>` tag, and MUST NOT add a new kind of tag or cache ref.
+  storm of pushes and pulls during active development exhausts them. Neither pull request builds nor
+  plain pushes to `main` push images or caches to Docker Hub. The Gatling chain is built and tested
+  locally via OCI layout and local Docker load before any push, and BuildKit cache lives in GHCR.
 - Version tags (`<java>-<X.Y.Z>`, `<java>-v<X.Y.Z>`) are produced only by `build.yml` on a pushed `v*` tag,
   whose version `scripts/release.sh` of the backlog chooses; `build.yml` computes no version, creates
-  no tag and has no manual dispatch. A plain push to `main` MUST NOT cut a release. The agent runner's tags `<X.Y.Z>` and `v<X.Y.Z>` (and, per platform, `<X.Y.Z>-<arch>`)
+  no tag and has no manual dispatch. A plain push to `main` MUST NOT cut a release. Only images whose
+  inputs changed since the previous `v*` tag are rebuilt and pushed, and the GitHub Release lists only
+  those published images. The agent runner's tags `<X.Y.Z>` and `v<X.Y.Z>` (and, per platform, `<X.Y.Z>-<arch>`)
   come from the same release, and from nothing else.
+- Releases are single-threaded (`concurrency: group: release`, `cancel-in-progress: false`).
 - A change that renames or removes an image, a tag scheme, an environment variable, a
   path in `/home/nonroot`, or the runtime `ENTRYPOINT` MUST be marked breaking.
 
@@ -165,8 +167,9 @@ images break silently when one side changes alone.
 - Docker Hub credentials exist only as the repository secrets `DOCKER_USERNAME` and
   `DOCKER_PASSWORD`; no credential, token or registry password is committed or baked into an image
   layer.
-- Every job MUST declare minimal `permissions:`; only `github-release` (the GitHub Release) in
-  `build.yml` writes `contents`.
+- Every job MUST declare minimal `permissions:`; `pull-request-build.yml` grants only `packages: read`
+  for GHCR cache pulls, `build.yml` grants `packages: write` for GHCR cache export, and only
+  `github-release` (the GitHub Release) in `build.yml` writes `contents`.
 
 Rationale: a secret in a published layer or a wider token in a job reaches everyone who can read the
 image or change the workflow.
@@ -182,4 +185,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 4.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-15
+**Version**: 5.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25

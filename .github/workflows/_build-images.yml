@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
 
       - name: Load versions
-        run: cat .github/versions.env >> "${GITHUB_ENV}"
+        run: grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -136,7 +136,7 @@ jobs:
           persist-credentials: false
 
       - name: Load versions
-        run: cat .github/versions.env >> "${GITHUB_ENV}"
+        run: grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -347,7 +347,7 @@ jobs:
           persist-credentials: false
 
       - name: Load versions
-        run: cat .github/versions.env >> "${GITHUB_ENV}"
+        run: grep -E '^[A-Z0-9_]+=' .github/versions.env >> "${GITHUB_ENV}"
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit

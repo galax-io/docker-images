@@ -82,3 +82,8 @@ bad_dockerhub_login="$(awk '
 ' "${REUSABLE_WORKFLOW}")"
 [[ "${bad_dockerhub_login}" -eq 0 ]] || fail "_build-images.yml has an unguarded Docker Hub login"
 printf 'PASS: every Docker Hub login in _build-images.yml is guarded by inputs.push_images\n'
+
+# 6. Load versions must filter comment/blank lines before writing to GITHUB_ENV
+assert_not_contains "${REUSABLE_WORKFLOW}" "cat .github/versions.env" "_build-images.yml must filter comments/blank lines when loading versions.env into GITHUB_ENV"
+assert_contains "${REUSABLE_WORKFLOW}" "grep -E '^[A-Z0-9_]+=' .github/versions.env >> \"\${GITHUB_ENV}\"" "_build-images.yml must load only KEY=VALUE lines from versions.env"
+printf 'PASS: _build-images.yml filters comments when loading versions.env into GITHUB_ENV\n'

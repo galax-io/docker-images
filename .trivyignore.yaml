@@ -138,3 +138,35 @@ vulnerabilities:
   - id: CVE-2026-91777
     expired_at: 2027-01-25
     statement: "com.fasterxml.jackson.core:jackson-databind 2.18.3 cached by pinned Gatling 3.13.5; remove on Gatling upgrade."
+
+  # Group 3: Additional JARs cached by pinned Gatling 3.13.5 / sbt 1.13.2 / Kafka warmup template.
+  - id: CVE-2026-106451
+    expired_at: 2027-01-25
+    statement: "at.yawk.lz4:lz4-java 1.10.1 cached by pinned Gatling 3.13.5 / sbt warmup; remove on Gatling upgrade."
+  - id: CVE-2026-111108
+    expired_at: 2027-01-25
+    statement: "CRITICAL: org.apache.kafka:kafka-clients 3.9.2 cached by sbt Kafka warmup template; remove on template/Gatling upgrade."
+  - id: CVE-2026-111115
+    expired_at: 2027-01-25
+    statement: "CRITICAL: org.apache.kafka:kafka-clients 3.9.2 cached by sbt Kafka warmup template; remove on template/Gatling upgrade."
+  - id: CVE-2026-56740
+    expired_at: 2027-01-25
+    statement: "org.jline:jline-remote-telnet 3.29.0 cached by pinned sbt 1.13.2; remove on sbt/Gatling upgrade."
+  - id: CVE-2026-56741
+    expired_at: 2027-01-25
+    statement: "org.jline:jline-remote-telnet 3.29.0 cached by pinned sbt 1.13.2; remove on sbt/Gatling upgrade."
+  - id: CVE-2026-77422
+    expired_at: 2027-01-25
+    statement: "org.jline:jline-builtins 3.29.0 cached by pinned sbt 1.13.2; remove on sbt/Gatling upgrade."
+  - id: CVE-2026-77423
+    expired_at: 2027-01-25
+    statement: "org.jline:jline-builtins 3.29.0 cached by pinned sbt 1.13.2; remove on sbt/Gatling upgrade."
+  - id: CVE-2026-108106
+    expired_at: 2027-01-25
+    statement: "org.xerial.snappy:snappy-java 1.1.10.5 cached by pinned Gatling 3.13.5 / sbt warmup; remove on Gatling upgrade."
+  - id: CVE-2026-93451
+    expired_at: 2027-01-25
+    statement: "org.xerial.snappy:snappy-java 1.1.10.5 cached by pinned Gatling 3.13.5 / sbt warmup; remove on Gatling upgrade."
+  - id: CVE-2026-93452
+    expired_at: 2027-01-25
+    statement: "org.xerial.snappy:snappy-java 1.1.10.5 cached by pinned Gatling 3.13.5 / sbt warmup; remove on Gatling upgrade."

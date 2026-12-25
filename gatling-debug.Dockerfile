@@ -36,8 +36,8 @@ RUN mkdir -p /debug-root/usr/bin /debug-root/usr/lib/x86_64-linux-gnu /debug-roo
     cp -L /usr/bin/nc   /debug-root/usr/bin/nc   && \
     ln -sf nc /debug-root/usr/bin/netcat          && \
     cp -L /usr/bin/ps   /debug-root/usr/bin/ps   && \
-    cp -rL /usr/lib/git-core/ /debug-root/usr/lib/git-core/ && \
-    cp -rL /usr/share/git-core/ /debug-root/usr/share/git-core/ && \
+    cp -a /usr/lib/git-core /debug-root/usr/lib/git-core && \
+    cp -a /usr/share/git-core /debug-root/usr/share/git-core && \
     # Shared libraries — collect from ldd, skip missing gracefully
     for bin in /debug-root/usr/bin/curl /debug-root/usr/bin/jq \
                /debug-root/usr/bin/nc   /debug-root/usr/bin/ps \

@@ -4,28 +4,30 @@ Docker images for Galaxio Gatling load testing, published to Docker Hub under `g
 
 ## Role
 
-Maintainer of the images: the Gatling chain, and the workflows that build and publish them.
+Maintainer of the images: the Gatling chain and the workflows that build and publish them.
 
 The principles of this repository are in `.specify/memory/constitution.md`.
 
 ## Stack
 
-Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; GitHub Actions workflows. Gatling on sbt, Maven and Gradle, Java 17 and 21; `galaxio-cli` for the sbt warmup. Versions are the `ARG` defaults of the Dockerfiles and the `env:` blocks of the build workflows.
+Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; GitHub Actions workflows. Gatling on sbt, Maven and Gradle, Java 17 and 21; `galaxio-cli` for the sbt warmup. Versions are the `ARG` defaults of the Dockerfiles and `.github/versions.env`.
 
 ## Structure
 
-`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `resources/` -> files the builds copy in (sbt warmup); `.github/scripts/` -> the BuildKit helper and the SPDX check; `.github/workflows/` -> builds, release and checks; `scripts/` -> the checks of the rules files and of the Spec Kit kit, the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
+`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `resources/` -> files the builds copy in (sbt warmup); `.github/versions.env` -> shared CI versions and cache ref; `.github/image-budgets.env` -> per-role size, layer, and cache-hit budgets; `.trivyignore.yaml` -> expiring Trivy ignore policy; `.github/actions/` -> composite actions (BuildKit setup, Trivy scan, cosign/SBOM/provenance); `.github/scripts/` -> BuildKit helper, image verification, scope detector, inputs check, and SPDX check; `.github/workflows/` -> builds, reusable `_build-images.yml`, release, scheduled security rescan, and checks; `scripts/` -> checks of the rules files and of the Spec Kit kit, and the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
 
 ## Architecture
 
-`build.yml`, on a push to `main` or a `v*` tag:
+Both `build.yml` (on `push` to `main` or a `v*` tag) and `pull-request-build.yml` (on `pull_request` or `workflow_dispatch`) run `.github/scripts/detect-scope.sh` and call the reusable workflow `.github/workflows/_build-images.yml`:
 
 ```
-prepare-release → build-jdk [17, 21] → build-chains [sbt, maven, gradle] × [17, 21]
-                                         each chain: builder → runtime → debug
+detect-scope → _build-images:
+                 ├── preflight
+                 ├── build-jdk [17, 21]
+                 └── build-gatling-chain [changed tools] × [17, 21] (builder → runtime → smoke & simulation → debug)
 ```
 
-`pull-request-build.yml` builds base-jdk and writes nothing to Docker Hub; the Gatling chain and its smoke tests run only when the workflow is started by hand, which pushes SHA tags.
+BuildKit cache lives in `ghcr.io/galax-io/docker-images-cache`. Pull request builds and plain pushes to `main` build, verify, scan, and test changed images locally (via OCI layout and local Docker load) and write nothing to Docker Hub. Only a pushed `v*` tag runs `publish-*` jobs (under `environment: production`) to push, sign, and attest changed images.
 
 ## Test Model
 
@@ -33,11 +35,11 @@ The test rules are the constitution's Principle VII; this is what each layer cov
 
 | Layer | What it covers |
 |---|---|
-| script | hermetic bash suites with stubbed binaries: BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook |
+| script | hermetic bash suites with stubbed binaries: BuildKit helper, image verification, scope detector, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook |
 | image build | the last `RUN` of each Dockerfile proves its tools; the build workflows run it |
 | runtime smoke | a runtime image: UID 65532, build tool, entrypoint; the build workflows run it |
 | integration | a pulled image of any role |
-| simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed; `build.yml` runs it, and `pull-request-build.yml` when started by hand |
+| simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed; `.github/workflows/_build-images.yml` runs it |
 
 A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The file is the one place of the commands: they are not repeated here; those that need an image are in `README.md`, "How to test an image".
 
@@ -47,13 +49,13 @@ A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pa
 
 **Ask first**, when the task or its spec does not already say so: a new or upgraded dependency, a breaking change of a published API or a serialized format, a change of how a release is built or published, a licence change; here also a renamed image or tag scheme, and a change of the environment variables, of the paths in `/home/nonroot` or of the runtime `ENTRYPOINT`. Others depend on these, and a published version cannot be taken back. With no one to answer, leave that part undone and say so in the answer.
 
-**Never:** push images to Docker Hub from a pull request build.
+**Never:** push images or BuildKit caches to Docker Hub from a pull request or a plain push to `main`.
 
 ## Release
 
 The maintainer releases from `galax-io/galaxio-sdlc-backlog`. This repository has no `release-build.yml`, so `scripts/release-build.sh <milestone>` gives it no version; `scripts/release.sh docker-images [vX.Y.Z]` tags it, and the pushed tag starts `build.yml`.
 
-What a release publishes: the images and tags under `galaxioteam/` on Docker Hub and a GitHub Release; its notes come from `mikepenz/release-changelog-builder-action` (`.github/changelog/release-changelog-builder.json`). A push to `main` cuts no release, but moves the `<java>` tags of the Gatling images.
+What a release publishes: the changed images and tags under `galaxioteam/` on Docker Hub and a GitHub Release listing only the images published in that tag; its notes come from `mikepenz/release-changelog-builder-action` (`.github/changelog/release-changelog-builder.json`). A push to `main` cuts no release and pushes nothing to Docker Hub. Releases are single-threaded (`concurrency` group `release`, `cancel-in-progress: false`).
 
 ## Image Hierarchy
 
@@ -76,8 +78,9 @@ The chain: 6 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - `COPY --link` with `--chown=65532:65532` (numeric only — `--link` can't resolve named users like `nonroot:nonroot`)
 - `RUN --mount=type=cache,target=/var/cache/apt,sharing=locked` for apt
 - Warmup stage = `FROM` official tool image (`maven:`, `gradle:`, `sbtscala/`) — never `FROM debian:bookworm-slim` with JDK copied in, never `FROM base-jdk AS jdk-src` + `COPY` into the warmup
-- Strip docs, man and locale in final stages; leave no JDK `src.zip`, `demo` or `man` in an image
+- Strip docs, man and locale in final stages; leave no JDK `src.zip`, `demo`, `man` or `jmods` in an image
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
-- Version bumps: update Dockerfile `ARG` defaults + `env:` blocks in both `build.yml` and `pull-request-build.yml`
+- Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env`; CI checks that they agree and that the digests are pinned
+- Required CI build-args: `JAVA_VERSION`, `BASE_VERSION`, `GALAXIO_CLI_VERSION`, `GALAXIO_CLI_CHECKSUM`, `SBT_VERSION`, `SCALA_VERSION`, `SCALA_CHECKSUM`, `GATLING_VERSION`, `GATLING_SBT_VERSION`, `PICATINNY_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`, `BUILDER_IMAGE`, `BUILDER_VERSION`, `BUILDER_TOOL`, `RUNTIME_IMAGE`, `RUNTIME_VERSION`, `IMAGE_REVISION`, `IMAGE_CREATED`
 - CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`

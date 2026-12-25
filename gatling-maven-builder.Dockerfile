@@ -1,12 +1,16 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_VERSION=21
-ARG BASE_VERSION=latest
-ARG MAVEN_VERSION=3.9.9
+ARG BASE_VERSION
+ARG BASE_IMAGE=galaxioteam/base-jdk
+ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
+ARG MAVEN_VERSION=3.9.16
 ARG GATLING_VERSION=3.13.5
 
 # Warmup: official maven image (has JDK + maven + bash)
 # Runs as root — Maven cache lands in /root/.m2
-FROM maven:${MAVEN_VERSION}-eclipse-temurin-${JAVA_VERSION} AS warmup
+FROM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS warmup-17
+FROM maven:3.9.16-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS warmup-21
+FROM warmup-${JAVA_VERSION} AS warmup
 
 ARG JAVA_VERSION
 ARG GATLING_VERSION
@@ -89,12 +93,18 @@ RUN cd project && \
     find /root/.m2 -name "*.lastUpdated" -type f -delete
 
 
-FROM galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VERSION}
+FROM ${BASE_REF}
+
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"
 LABEL org.opencontainers.image.title="galaxioteam/gatling-maven-builder"
 LABEL org.opencontainers.image.description="Builder image for Gatling Maven projects with warmed local repository."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
 # Maven binaries from warmup stage
 COPY --from=warmup --link /usr/share/maven/ /usr/share/maven/

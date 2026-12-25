@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+
+# Hermetic unit tests for tests/test_runtime_smoke.sh (including JAVA_VERSION assertion).
+
+set -euo pipefail
+
+REPO_ROOT="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
+SCRIPT="${REPO_ROOT}/tests/test_runtime_smoke.sh"
+
+fail() {
+  printf 'FAIL: %s\n' "$1" >&2
+  exit 1
+}
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT INT TERM
+
+mockbin="${tmpdir}/mockbin"
+mkdir -p "${mockbin}"
+
+cat >"${mockbin}/docker" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  image) exit 0 ;;
+  pull) exit 0 ;;
+  run)
+    shift
+    [[ "${1:-}" == "--rm" ]] && shift
+    shift # image
+    cmd="${1:-}"
+    case "${cmd}" in
+      "id -u") echo "65532" ;;
+      "sbt --version") echo "sbt 1.13.2" ;;
+      "exit 0") exit 0 ;;
+      "java --version") printf 'openjdk %s 2026-10-20\nOpenJDK Runtime Environment\n' "${MOCK_JAVA_VER:-21.0.9}" ;;
+      *) exit 1 ;;
+    esac
+    ;;
+esac
+EOF
+chmod +x "${mockbin}/docker"
+
+# Matching Java version passes.
+PATH="${mockbin}:/usr/bin:/bin" MOCK_JAVA_VER="21.0.9" bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null ||
+  fail "expected matching JAVA_VERSION=21 to pass"
+printf 'PASS: matching JAVA_VERSION passes\n'
+
+# Mismatched Java version fails.
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_JAVA_VER="17.0.15" bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected mismatched JAVA_VERSION (17 vs 21) to fail"
+fi
+printf 'PASS: mismatched JAVA_VERSION fails\n'
+
+# Omitting expected Java version still passes (backward compatible).
+PATH="${mockbin}:/usr/bin:/bin" MOCK_JAVA_VER="17.0.15" bash "${SCRIPT}" "example/runtime:local" >/dev/null ||
+  fail "expected omitting expected Java version to stay backward compatible"
+printf 'PASS: omitting expected Java version stays backward compatible\n'

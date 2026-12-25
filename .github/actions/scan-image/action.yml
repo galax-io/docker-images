@@ -1,0 +1,53 @@
+name: Scan Image
+description: Scan a container image with Trivy, optionally upload SARIF, and fail on CRITICAL/HIGH CVEs.
+
+inputs:
+  image-ref:
+    description: Container image reference to scan.
+    required: true
+  sarif-category:
+    description: Unique SARIF category suffix for GitHub Code Scanning.
+    required: true
+  upload-sarif:
+    description: Upload SARIF results to GitHub Code Scanning (disable for fork PRs).
+    required: false
+    default: 'false'
+  severity:
+    description: Comma-separated Trivy severities to report and fail on.
+    required: false
+    default: 'CRITICAL,HIGH'
+  ignore-unfixed:
+    description: Ignore vulnerabilities without an available upstream fix.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Scan image with Trivy (SARIF)
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        image-ref: ${{ inputs.image-ref }}
+        format: sarif
+        output: ${{ runner.temp }}/trivy-${{ inputs.sarif-category }}.sarif
+        severity: ${{ inputs.severity }}
+        ignore-unfixed: ${{ inputs.ignore-unfixed }}
+        exit-code: '0'
+        trivyignores: .trivyignore.yaml
+
+    - name: Upload Trivy SARIF
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@85fbd84f16fa50e45d9220231f4d97196476e3bf # codeql-bundle-v2.27.7
+      with:
+        sarif_file: ${{ runner.temp }}/trivy-${{ inputs.sarif-category }}.sarif
+        category: trivy-${{ inputs.sarif-category }}
+
+    - name: Enforce Trivy vulnerability gate
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        image-ref: ${{ inputs.image-ref }}
+        format: table
+        severity: ${{ inputs.severity }}
+        ignore-unfixed: ${{ inputs.ignore-unfixed }}
+        exit-code: '1'
+        trivyignores: .trivyignore.yaml

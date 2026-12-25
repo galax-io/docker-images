@@ -297,7 +297,7 @@ printf 'PASS: FR-003: with no argument the checker covers resources/ and .github
 # FR-002, FR-009, SC-001, SC-002: the repository's own scripts pass, and removing the header from either of the two
 # existing scripts turns the checker red on a scratch copy and names that file.
 (cd "${REPO_ROOT}" && bash "${CHECKER}") >"${out_file}" 2>"${err_file}" || fail "the repository's own scripts fail: $(cat "${err_file}")"
-assert_equals "ok: 3 shell scripts carry the SPDX header" "$(cat "${out_file}")" "stdout on the repository"
+assert_equals "ok: 6 shell scripts carry the SPDX header" "$(cat "${out_file}")" "stdout on the repository"
 assert_file_empty "${err_file}"
 for script in resources/sbt-warmup.sh .github/scripts/buildkit-build.sh; do
   scratch="$(new_dir)"
@@ -328,7 +328,7 @@ assert_file_contains "${job_file}" "runs-on: ubuntu-24.04"
 assert_file_contains "${job_file}" "contents: read"
 shellcheck_job_checkout="$(awk '
   /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { in_job = ($1 == "shellcheck:") }
-  in_job && /uses: actions\/checkout@/ { print $NF; exit }
+  in_job && /uses: actions\/checkout@/ { print $2; exit }
 ' "${WORKFLOW}")"
 [[ -n "${shellcheck_job_checkout}" ]] || fail "expected a checkout step in the ShellCheck job"
 assert_file_contains "${job_file}" "uses: ${shellcheck_job_checkout}"
@@ -338,7 +338,7 @@ test_line="$(grep -n -F 'bash tests/test_check_spdx_headers.sh' "${job_file}" | 
 checker_line="$(grep -n -F 'bash .github/scripts/check-spdx-headers.sh' "${job_file}" | head -1 | cut -d: -f1)"
 [[ "${test_line}" -lt "${checker_line}" ]] || fail "expected the checker's test before the checker in the SPDX headers job"
 assert_file_contains "${WORKFLOW}" "name: ShellCheck"
-assert_file_contains "${WORKFLOW}" "uses: ludeeus/action-shellcheck@2.0.0"
+assert_file_contains "${WORKFLOW}" "uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0"
 assert_file_contains "${WORKFLOW}" "severity: warning"
 assert_file_contains "${WORKFLOW}" "- '**/*.sh'"
 printf 'PASS: FR-010: the SPDX headers job runs the checker'"'"'s test, then the checker, beside the unchanged ShellCheck job\n'

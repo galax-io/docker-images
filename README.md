@@ -19,23 +19,24 @@ This document is structured into three sections by reader need:
 
 | Image | When to use | Tags | Architecture |
 |---|---|---|---|
-| `galaxioteam/base-jdk` | Base image for custom JVM tooling or local Gatling builder builds. | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-builder` | CI compile/build stage for Scala sbt Gatling projects (no custom entrypoint). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-maven-builder` | CI compile/build stage for Java/Kotlin/Scala Maven Gatling projects (no custom entrypoint). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-builder` | CI compile/build stage for Java/Kotlin/Scala Gradle Gatling projects (no custom entrypoint). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-runtime` | Running Scala sbt Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `17`, `21`, `<java>-<version>`, `<java>-v<version>`, `<java>-<sha>` | `linux/amd64` |
+| `galaxioteam/base-jdk` | Base image for custom JVM tooling or local Gatling builder builds. | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-builder` | CI compile/build stage for Scala sbt Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-builder` | CI compile/build stage for Java/Kotlin/Scala Maven Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-builder` | CI compile/build stage for Java/Kotlin/Scala Gradle Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-runtime` | Running Scala sbt Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
 
 ### Tagging scheme
 
 | Channel | Image group | Tags | Mutability | Example |
 |---|---|---|---|---|
 | Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.3.31`, `21-v0.3.31`, `17-0.3.31` |
-| `main` branch | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>`, `<java>-<git-sha>` | `<java>` is mutable; `<java>-<git-sha>` is immutable | `21`, `21-a1b2c3d...` |
+
+- Pull requests and plain pushes to `main` build and test changed images locally and publish nothing to Docker Hub. Only pushed `v*` tags publish changed images.
 
 - Supported `<java>` values for the Gatling image chain: `17`, `21`.
 - No `latest` tag is published for any image in this repository.
@@ -46,9 +47,9 @@ This document is structured into three sections by reader need:
 Defined in `java.Dockerfile`.
 
 - **Base OS:** `debian:bookworm-slim`
-- **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, and `man`, installed at `/opt/java/openjdk`
+- **JDK:** Eclipse Temurin JDK (`17` or `21`), stripped of `lib/src.zip`, `demo`, `man`, and `jmods`, installed at `/opt/java/openjdk`
 - **Installed packages:** `bash`, `ca-certificates`, `curl`
-- **Bundled CLI:** `galaxio` (`0.6.1`) at `/usr/local/bin/galaxio`, verified by SHA-256 checksum during build
+- **Bundled CLI:** `galaxio` (`0.21.0`) at `/usr/local/bin/galaxio`, verified by SHA-256 checksum during build
 - **User and workdir:** `nonroot:nonroot` (`65532:65532`), shell `/usr/sbin/nologin`, `WORKDIR /home/nonroot`
 - **Default environment:**
   - `JAVA_HOME=/opt/java/openjdk`
@@ -65,9 +66,9 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 | Image (`Dockerfile`) | Build-time inputs (`ARG` defaults) | Runtime inputs | Baked-in tools and warmed caches | Runtime outputs |
 |---|---|---|---|---|
-| `galaxioteam/gatling-sbt-builder` (`gatling-sbt-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `SBT_VERSION=1.11.3`, `GATLING_VERSION=3.13.5`, `GATLING_SBT_VERSION=4.18.1`, `PICATINNY_VERSION=1.12.3`, `GALAXIO_CLI_VERSION=0.6.1`, `GALAXIO_CLI_CHECKSUM` | Mounted sbt project (`build.sbt`, `project/`, `src/`); optional `SBT_OPTS`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON` | `sbt` `1.11.3` (`/usr/share/sbt`, `/usr/local/bin/sbt`), Scala `2.13` (`/usr/share/scala`), `galaxio` `0.6.1`; warmed `/home/nonroot/.sbt` and `/home/nonroot/.cache/coursier/v1` (Gatling `3.13.5`, `gatling-sbt` `4.18.1`, `gatling-picatinny` `1.12.3`, Kafka/JDBC/AMQP template plugins) | Compiled classes under `<project>/target/` and `<project>/project/target/`; Gatling reports under `<project>/target/gatling/` |
-| `galaxioteam/gatling-maven-builder` (`gatling-maven-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `MAVEN_VERSION=3.9.9`, `GATLING_VERSION=3.13.5` | Mounted Maven project (`pom.xml`, `src/test/`); optional `MAVEN_OPTS`, `JAVA_OPTS_COMMON` | Apache Maven `3.9.9` (`/usr/share/maven`), `galaxio` `0.6.1`; warmed `/home/nonroot/.m2` (`gatling-charts-highcharts` `3.13.5`, `gatling-maven-plugin` `4.16.3`) | Compiled classes under `<project>/target/`; Gatling reports under `<project>/target/gatling/` |
-| `galaxioteam/gatling-gradle-builder` (`gatling-gradle-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION=latest`, `GRADLE_VERSION=8.10.2`, `GATLING_VERSION=3.13.5` | Mounted Gradle project (`build.gradle`, `settings.gradle`, `src/gatling/`); optional `GRADLE_OPTS`, `JAVA_OPTS_COMMON` | Gradle `8.10.2` (`/opt/gradle`), `galaxio` `0.6.1`; warmed `/home/nonroot/.gradle` (`io.gatling.gradle` `3.13.5.4`, `gatling-charts-highcharts` `3.13.5`) | Compiled classes under `<project>/build/`; project state under `<project>/.gradle/`; Gatling reports under `<project>/build/reports/gatling/` |
+| `galaxioteam/gatling-sbt-builder` (`gatling-sbt-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `SBT_VERSION=1.13.2`, `GATLING_VERSION=3.13.5`, `GATLING_SBT_VERSION=4.18.1`, `PICATINNY_VERSION=1.31.0`, `GALAXIO_CLI_VERSION=0.21.0`, `GALAXIO_CLI_CHECKSUM` | Mounted sbt project (`build.sbt`, `project/`, `src/`); optional `SBT_OPTS`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON` | `sbt` `1.13.2` (`/usr/share/sbt`, `/usr/local/bin/sbt`), Scala `2.13` (`/usr/share/scala`), `galaxio` `0.21.0`; warmed `/home/nonroot/.sbt` and `/home/nonroot/.cache/coursier/v1` (Gatling `3.13.5`, `gatling-sbt` `4.18.1`, `gatling-picatinny` `1.31.0`, Kafka/JDBC/AMQP template plugins) | Compiled classes under `<project>/target/` and `<project>/project/target/`; Gatling reports under `<project>/target/gatling/` |
+| `galaxioteam/gatling-maven-builder` (`gatling-maven-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `MAVEN_VERSION=3.9.16`, `GATLING_VERSION=3.13.5` | Mounted Maven project (`pom.xml`, `src/test/`); optional `MAVEN_OPTS`, `JAVA_OPTS_COMMON` | Apache Maven `3.9.16` (`/usr/share/maven`), `galaxio` `0.21.0`; warmed `/home/nonroot/.m2` (`gatling-charts-highcharts` `3.13.5`, `gatling-maven-plugin` `4.16.3`) | Compiled classes under `<project>/target/`; Gatling reports under `<project>/target/gatling/` |
+| `galaxioteam/gatling-gradle-builder` (`gatling-gradle-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `GRADLE_VERSION=8.14.9`, `GATLING_VERSION=3.13.5` | Mounted Gradle project (`build.gradle`, `settings.gradle`, `src/gatling/`); optional `GRADLE_OPTS`, `JAVA_OPTS_COMMON` | Gradle `8.14.9` (`/opt/gradle`), `galaxio` `0.21.0`; warmed `/home/nonroot/.gradle` (`io.gatling.gradle` `3.13.5.4`, `gatling-charts-highcharts` `3.13.5`) | Compiled classes under `<project>/build/`; project state under `<project>/.gradle/`; Gatling reports under `<project>/build/reports/gatling/` |
 
 #### Builder environment variables
 
@@ -81,8 +82,8 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 | Argument | Default | Description |
 |---|---|---|
-| `GALAXIO_CLI_VERSION` | `0.6.1` | Release version of `galaxio-cli` to download. |
-| `GALAXIO_CLI_CHECKSUM` | `711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea` | SHA-256 digest of `galaxio_<VERSION>_linux_amd64.tar.gz` verified by `sha256sum -c` before extraction. |
+| `GALAXIO_CLI_VERSION` | `0.21.0` | Release version of `galaxio-cli` to download. |
+| `GALAXIO_CLI_CHECKSUM` | `f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5` | SHA-256 digest of `galaxio_<VERSION>_linux_amd64.tar.gz` verified by `sha256sum -c` before extraction. |
 
 ### Gatling runtime and debug images
 
@@ -90,7 +91,7 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the matching `gatling-{sbt,maven,gradle}-builder` image.
 
-- **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (default `latest`)
+- **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (required)
 - **Added environment:** `BUILDER_TOOL=${BUILDER_TOOL}`
 - **Inherited state:** JDK, build tool, `galaxio` CLI, warmed caches, `WORKDIR /home/nonroot`, `USER nonroot:nonroot` (`65532:65532`)
 - **Entrypoint:** `["/bin/bash", "-c"]` — pass the shell command as a single string argument
@@ -100,7 +101,7 @@ Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the 
 
 Built from `gatling-debug.Dockerfile` on top of the matching `gatling-{sbt,maven,gradle}-runtime` image.
 
-- **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (default `latest`)
+- **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (required)
 - **Added utilities:** `curl`, `git`, `jq`, `nc` (`netcat` symlink), `ps` (`procps`) copied with their `x86_64-linux-gnu` shared libraries
 - **Inherited state:** identical `ENTRYPOINT ["/bin/bash", "-c"]`, `CMD`, `USER nonroot:nonroot` (`65532:65532`), and warmed caches from the parent runtime image
 
@@ -340,11 +341,15 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
      --platform linux/amd64 \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
-     --build-arg GALAXIO_CLI_VERSION=0.6.1 \
-     --build-arg GALAXIO_CLI_CHECKSUM=711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea \
+     --build-arg GALAXIO_CLI_VERSION=0.21.0 \
+     --build-arg GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5 \
      -f gatling-sbt-builder.Dockerfile \
      -t galaxioteam/gatling-sbt-builder:21-local .
    ```
+
+### How to turn the commit hooks on
+
+Once per clone: `brew install lefthook shfmt shellcheck hadolint`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same.
 
 ### How to test an image
 
@@ -356,7 +361,52 @@ tests/test_integration.sh <image> [image-type]                              # a 
 tests/run_gatling_simulation.sh <runtime image> <sbt|maven|gradle>          # a simulation of tests/fixtures/<tool>
 ```
 
-To work on the repository, turn the hooks on once per clone: `brew install lefthook shfmt shellcheck hadolint`, then `scripts/install-hooks.sh`. The commit hook runs the jobs of `lefthook.yml`, and CI runs the same.
+---
+
+## Security, verification, and supply chain
+
+Every published image is built with pinned, digest-verified inputs, verified as non-root UID `65532` (both OCI `config.User` and runtime `id -u`), checked against compressed size and layer budgets, and scanned with Trivy (`CRITICAL,HIGH`, fixable) before any release tag is pushed to Docker Hub. A weekly scheduled workflow (`.github/workflows/security-scan.yml`) re-scans the latest published immutable tag of each image and uploads SARIF results to GitHub Security.
+
+Release publishing runs only in dedicated `publish-*` jobs bound to the `production` GitHub environment. Each published digest is keyless-signed with `cosign` (GitHub Actions OIDC), attested with an SPDX JSON SBOM (`anchore/sbom-action`), and attested with SLSA build provenance (`actions/attest-build-provenance`). Each image carries `org.opencontainers.image.source`, `org.opencontainers.image.revision`, and `org.opencontainers.image.created` labels.
+
+### Verify a published image
+
+Replace `<image>:<tag>` with a published release tag (for example `galaxioteam/gatling-maven-runtime:21-0.3.31`):
+
+```bash
+# 1. Verify keyless cosign signature
+cosign verify \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>:<tag>
+
+# 2. Verify SPDX SBOM attestation
+cosign verify-attestation \
+  --type spdxjson \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>:<tag>
+
+# 3. Verify SLSA build provenance
+gh attestation verify "oci://<image>:<tag>" --owner galax-io
+```
+
+### Image size budgets and BuildKit cache hit expectations
+
+Configured in `.github/image-budgets.env` and enforced by `.github/scripts/verify-image.sh`. Exceeding the compressed size or layer budget fails CI; falling below the BuildKit cached-step threshold emits a workflow warning and prints the build duration and hit ratio in the job summary.
+
+| Image role | Max compressed size (MB) | Max layers | Min BuildKit cache hits |
+|---|---:|---:|---:|
+| `base-jdk` | 160 | 12 | 50% |
+| `gatling-maven-builder` | 260 | 20 | 50% |
+| `gatling-maven-runtime` | 260 | 22 | 50% |
+| `gatling-maven-debug` | 310 | 26 | 50% |
+| `gatling-gradle-builder` | 390 | 20 | 50% |
+| `gatling-gradle-runtime` | 390 | 22 | 50% |
+| `gatling-gradle-debug` | 440 | 26 | 50% |
+| `gatling-sbt-builder` | 750 | 22 | 50% |
+| `gatling-sbt-runtime` | 750 | 24 | 50% |
+| `gatling-sbt-debug` | 800 | 28 | 50% |
 
 ---
 

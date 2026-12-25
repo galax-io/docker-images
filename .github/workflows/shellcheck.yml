@@ -8,6 +8,10 @@ on:
     paths:
       - '**/*.sh'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   shellcheck:
     name: ShellCheck
@@ -18,6 +22,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run ShellCheck
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
@@ -26,3 +32,20 @@ jobs:
           severity: warning
           # The Spec Kit kit is generated in spec-kit-galaxio-bootstrap and shipped as it is.
           ignore_paths: .specify
+
+  spdx-headers:
+    name: SPDX headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test and check SPDX headers
+        run: |
+          bash tests/test_check_spdx_headers.sh
+          bash .github/scripts/check-spdx-headers.sh

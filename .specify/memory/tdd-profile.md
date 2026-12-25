@@ -38,11 +38,13 @@ suite_seconds: 5
 ## Notes and constraints
 
 - **Red baseline (`suite_baseline: red`, `suite: null`):**
-  - `tests/test_check_spdx_headers.sh` **FAILS** on baseline at FR-010 (`FAIL: expected a job named 'SPDX headers' in .github/workflows/shellcheck.yml`). Its 16 functional checks (FR-001..FR-009) and `bash .github/scripts/check-spdx-headers.sh` (`ok: 3 shell scripts carry the SPDX header`) pass, but `.github/workflows/shellcheck.yml` has only the `shellcheck` job and no `SPDX headers` job. Because the full hermetic test set is red on baseline, `suite` is recorded as `null`.
+  - `tests/test_check_spdx_headers.sh` **FAILS** on baseline at FR-010 (`FAIL: expected a job named 'SPDX headers' in .github/workflows/shellcheck.yml`). Its 16 functional checks (FR-001..FR-009) and `bash .github/scripts/check-spdx-headers.sh` (`ok: 4 shell scripts carry the SPDX header`) pass, but `.github/workflows/shellcheck.yml` has only the `shellcheck` job and no `SPDX headers` job. Because the full hermetic test set is red on baseline, `suite` is recorded as `null`.
 - **Environment-blocked hermetic test:**
   - `tests/test_buildkit_build.sh` is **environment-blocked** on non-root macOS because `.github/scripts/buildkit-build.sh` invokes `sudo -E "${buildkitd_cmd[@]}"` whenever `id -u` is non-zero and `sudo` is on `PATH`, blocking for an interactive password prompt (`Password:`).
 - **Passing hermetic tests (`file` verified, ~5s combined):**
-  - `bash tests/test_pull_request_build.sh` (4 passed)
+  - `bash tests/test_verify_image.sh` (9 passed)
+  - `bash tests/test_buildkit_build.sh` (12 passed)
+  - `bash tests/test_pull_request_build.sh` (3 passed)
   - `bash tests/test_sbt_warmup.sh` (4 passed)
   - `bash scripts/check-speckit_test.sh` (25 passed, 0 failed)
   - `shellcheck --severity=warning resources/*.sh scripts/*.sh tests/*.sh .github/scripts/*.sh` also passes with 0 warnings (`hadolint` is not installed locally).

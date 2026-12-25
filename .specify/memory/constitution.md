@@ -10,8 +10,8 @@
   `BASE_VERSION`, `BUILDER_IMAGE`/`BUILDER_VERSION` and `RUNTIME_IMAGE`/`RUNTIME_VERSION`.
 - A change MUST NOT skip a link, rename an image under `galaxioteam/`, or drop a tool or a Java line
   of the CI matrix (`java-version: ['17', '21']`, `tool: ['sbt', 'maven', 'gradle']` in
-  `.github/workflows/build.yml` and `pull-request-build.yml`) without a deliberate, announced
-  breaking change (Principle VI).
+  `.github/workflows/_build-images.yml`, called by `build.yml` and `pull-request-build.yml`) without
+  a deliberate, announced breaking change (Principle VI).
 - The root of the chain is `java.Dockerfile`, built `FROM debian:bookworm-slim`; `galaxioteam/galaxio`
   is not a base of the images that run tests.
 - One Dockerfile per role: `java.Dockerfile`, `gatling-{sbt,maven,gradle}-builder.Dockerfile`,
@@ -26,8 +26,7 @@ installed (the JDK, `galaxio`, the build tool, the warmed caches).
 - The final stage of every image MUST end with `USER nonroot:nonroot`, where `nonroot` is UID/GID
   `65532`, created once in `java.Dockerfile`.
 - `COPY --link` MUST use the numeric `--chown=65532:65532`; a named user with `--link` MUST NOT be used.
-- A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage
-  (as `gatling-debug.Dockerfile` does).
+- A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage.
 
 Rationale: `tests/test_runtime_smoke.sh` and `tests/test_integration.sh` assert UID `65532`; the README
 tells users to run with dropped capabilities and no privilege escalation.
@@ -36,16 +35,17 @@ tells users to run with dropped capabilities and no privilege escalation.
 
 - Every binary fetched over the network during a build or a CI job MUST be checked against a SHA-256
   before use: `galaxio-cli` with `GALAXIO_CLI_CHECKSUM` and `sha256sum -c` (`java.Dockerfile`,
-  `gatling-sbt-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` in both build workflows.
+  `gatling-sbt-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` and `BUILDKIT_CHECKSUM_ARM64`
+  in `.github/versions.env`.
   Bumping a version MUST bump its checksum in the same change.
 - Tool versions (`GATLING_VERSION`, `GATLING_SBT_VERSION`, `SBT_VERSION`, `PICATINNY_VERSION`,
   `GALAXIO_CLI_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`) MUST change together in the Dockerfile
-  `ARG` defaults and the `env:` blocks of both `build.yml` and `pull-request-build.yml`; a version
+  `ARG` defaults and `.github/versions.env`; a version
   present in only some of these places is a violation.
 - Upstream base images MUST be named with an explicit version tag. `latest` MUST NOT be used as a
   parent at all, neither for an external image nor in this repository's own chain: a chain argument
   (`BASE_VERSION`, `BUILDER_VERSION`, `RUNTIME_VERSION`) has no default of `latest`, and a build
-  without an explicit version fails. Defaults of `latest` that exist today are a deviation to remove.
+  without an explicit version fails.
 
 Rationale: a silent upstream change or a half-applied bump produces images that differ between PR
 and release builds.
@@ -56,10 +56,10 @@ and release builds.
 - A warmup stage MUST be `FROM` the official tool image (`maven:`, `gradle:`, `sbtscala/scala-sbt`);
   it MUST NOT be assembled from `debian:bookworm-slim` with a JDK copied in.
 - The final stage MUST copy only the artifacts it needs (`COPY --from=...`); JDK `src.zip`, `demo`,
-  `man`, and `/usr/share/{doc,man,info,locale}` stay out of final images.
+  `man`, `jmods`, and `/usr/share/{doc,man,info,locale}` stay out of final images.
 - apt in a build MUST use `RUN --mount=type=cache,target=/var/cache/apt,sharing=locked`.
 - CI images MUST be built through `.github/scripts/buildkit-build.sh` (registry cache in
-  `galaxioteam/buildkit-cache`), not `docker build`.
+  `ghcr.io/galax-io/docker-images-cache`), not `docker build`.
 
 Rationale: the size and attack surface of the published images are the point of this repository.
 
@@ -78,14 +78,15 @@ Rationale: containers built from these images must not re-download dependencies 
 ### VI. Published tags are never overwritten
 
 - Registry limits are a budget. Docker Hub pull and push limits are shared by every build, and a
-  storm of pushes and pulls during active development exhausts them. Pull request builds MUST NOT
-  push images or caches to Docker Hub. Today they push `<java>-<commit sha>` tags and `-pr` cache
-  refs; that is a deviation, tracked by galax-io/galaxio-sdlc-backlog#291 together with the rework of
-  the CI. Until it is removed, a pull request build MUST NOT push or overwrite a version tag or the
-  moving `<java>` tag, and MUST NOT add a new kind of tag or cache ref.
+  storm of pushes and pulls during active development exhausts them. Neither pull request builds nor
+  plain pushes to `main` push images or caches to Docker Hub. The Gatling chain is built and tested
+  locally via OCI layout and local Docker load before any push, and BuildKit cache lives in GHCR.
 - Version tags (`<java>-<X.Y.Z>`, `<java>-v<X.Y.Z>`) are produced only by `build.yml` on a pushed `v*` tag,
   whose version `scripts/release.sh` of the backlog chooses; `build.yml` computes no version, creates
-  no tag and has no manual dispatch. A plain push to `main` MUST NOT cut a release.
+  no tag and has no manual dispatch. A plain push to `main` MUST NOT cut a release. Only images whose
+  inputs changed since the previous `v*` tag are rebuilt and pushed, and the GitHub Release lists only
+  those published images.
+- Releases are single-threaded (`concurrency: group: release`, `cancel-in-progress: false`).
 - A change that renames or removes an image, a tag scheme, an environment variable, a
   path in `/home/nonroot`, or the runtime `ENTRYPOINT` MUST be marked breaking.
 
@@ -109,6 +110,10 @@ Every behavior change in repository scripts, workflows, or image builds is drive
   failing-then-passing case in `tests/test_buildkit_build.sh` or `tests/test_sbt_warmup.sh`.
 - Every runtime image MUST pass `tests/test_runtime_smoke.sh` and the `BasicSimulation` run against
   `tests/fixtures/<tool>` in CI before it ships.
+- Every built image variant (`base-jdk`, `builder`, `runtime`, `debug`)
+  MUST pass non-root UID `65532` verification, compressed size and layer budget checks
+  (`.github/scripts/verify-image.sh` against `.github/image-budgets.env`), and pre-push Trivy
+  `CRITICAL,HIGH` CVE scanning (`.github/actions/scan-image`) in CI.
 - Refactoring MUST NOT change a test in the same commit as a behavior change.
 - Comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation), and say why, not what. They MUST NEVER explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
 
@@ -130,16 +135,22 @@ Rationale: these images are only checked by running them; a red chain is never r
 - `catalog-info.yaml` relations MUST be updated in the same change that adds or removes a
   dependency.
 
-Rationale: what the images take from other repositories and what users take from the images
-break silently when one side changes alone.
+Rationale: what the images take from other repositories and what users take from the
+images break silently when one side changes alone.
 
 ### IX. Secrets and least privilege
 
-- Docker Hub credentials exist only as the repository secrets `DOCKER_USERNAME` and
-  `DOCKER_PASSWORD`; no credential, token or registry password is committed or baked into an image
-  layer.
-- Every job MUST declare minimal `permissions:`; only `github-release` (the GitHub Release) in
-  `build.yml` writes `contents`.
+- Docker Hub credentials exist only as the repository or `production` environment secrets
+  `DOCKER_USERNAME` and `DOCKER_PASSWORD`; no credential, token or registry password is committed or
+  baked into an image layer.
+- Only dedicated `publish-*` release jobs attach `environment: production` and log into Docker Hub
+  (via `secrets: inherit` in `build.yml` only; `pull-request-build.yml` passes no Docker Hub secrets
+  and never uses `secrets: inherit`).
+- Every job MUST declare minimal `permissions:`; `pull-request-build.yml` grants only `contents: read`,
+  `packages: read` for GHCR cache pulls, and `security-events: write` for Trivy SARIF upload.
+  `build.yml` grants `packages: write` for GHCR cache export, `security-events: write` for Trivy SARIF
+  upload, and `id-token: write` / `attestations: write` for keyless `cosign` signing, SBOM, and SLSA
+  provenance attestations; only `github-release` (the GitHub Release) in `build.yml` writes `contents`.
 
 Rationale: a secret in a published layer or a wider token in a job reaches everyone who can read the
 image or change the workflow.
@@ -155,4 +166,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 5.0.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25
+**Version**: 6.0.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25

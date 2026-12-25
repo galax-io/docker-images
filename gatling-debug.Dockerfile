@@ -8,10 +8,11 @@
 #   docker build --build-arg RUNTIME_IMAGE=galaxioteam/gatling-gradle-runtime -f gatling-debug.Dockerfile .
 
 ARG RUNTIME_IMAGE=galaxioteam/gatling-sbt-runtime
-ARG RUNTIME_VERSION=latest
+ARG RUNTIME_VERSION
+ARG RUNTIME_REF=${RUNTIME_IMAGE}:${RUNTIME_VERSION}
 
 
-FROM debian:bookworm-slim AS debug-tools
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS debug-tools
 
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 
@@ -35,8 +36,8 @@ RUN mkdir -p /debug-root/usr/bin /debug-root/usr/lib/x86_64-linux-gnu /debug-roo
     cp -L /usr/bin/nc   /debug-root/usr/bin/nc   && \
     ln -sf nc /debug-root/usr/bin/netcat          && \
     cp -L /usr/bin/ps   /debug-root/usr/bin/ps   && \
-    cp -rL /usr/lib/git-core/ /debug-root/usr/lib/git-core/ && \
-    cp -rL /usr/share/git-core/ /debug-root/usr/share/git-core/ && \
+    cp -a /usr/lib/git-core /debug-root/usr/lib/git-core && \
+    cp -a /usr/share/git-core /debug-root/usr/share/git-core && \
     # Shared libraries — collect from ldd, skip missing gracefully
     for bin in /debug-root/usr/bin/curl /debug-root/usr/bin/jq \
                /debug-root/usr/bin/nc   /debug-root/usr/bin/ps \
@@ -55,16 +56,20 @@ RUN mkdir -p /debug-root/usr/bin /debug-root/usr/lib/x86_64-linux-gnu /debug-roo
     done
 
 
-FROM ${RUNTIME_IMAGE}:${RUNTIME_VERSION}
+FROM ${RUNTIME_REF}
+
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"
 LABEL org.opencontainers.image.description="Gatling debug image. Adds curl, git, jq, netcat, procps for troubleshooting."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
-USER root
-
-COPY --from=debug-tools --link /debug-root/usr/bin/ /usr/bin/
-COPY --from=debug-tools --link /debug-root/usr/lib/ /usr/lib/
+COPY --from=debug-tools --link --chown=65532:65532 /debug-root/usr/bin/ /usr/bin/
+COPY --from=debug-tools --link --chown=65532:65532 /debug-root/usr/lib/ /usr/lib/
 
 USER nonroot:nonroot
 

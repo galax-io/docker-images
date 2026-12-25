@@ -5,10 +5,11 @@
 # (sbt, mvn, gradle launcher scripts) need coreutils (uname, dirname, basename, etc.)
 # that are absent in distroless images.
 ARG JAVA_VERSION=21
-ARG BASE_VERSION=latest
-ARG GALAXIO_CLI_VERSION=0.6.1
+ARG GALAXIO_CLI_VERSION=0.21.0
 
-FROM eclipse-temurin:${JAVA_VERSION}-jdk-jammy AS jdk
+FROM eclipse-temurin:17-jdk-jammy@sha256:163b4478e9f04b27dfa6e0c598fe27727b7bf79b75acd2638cff9d264c258735 AS jdk-17
+FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS jdk-21
+FROM jdk-${JAVA_VERSION} AS jdk
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
@@ -25,15 +26,16 @@ RUN bash -euxo pipefail -c '\
 RUN rm -rf \
       /opt/java/openjdk/lib/src.zip \
       /opt/java/openjdk/demo \
-      /opt/java/openjdk/man
+      /opt/java/openjdk/man \
+      /opt/java/openjdk/jmods
 
 
-FROM debian:bookworm-slim AS downloader
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS downloader
 
 ARG GALAXIO_CLI_VERSION
 # SHA256 checksum of the galaxio-cli release tar.gz. Verified before installation.
 # Find current checksums at: https://github.com/galax-io/galaxio-cli/releases/download/v{VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=711075adfa5bd7fc188326ee4200177cfd13d997082ecc27b304e405ae035fea
+ARG GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5
 
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 
@@ -51,12 +53,18 @@ RUN curl -fsSL \
     /usr/local/bin/galaxio version
 
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+
+ARG IMAGE_REVISION=unknown
+ARG IMAGE_CREATED=unknown
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"
 LABEL org.opencontainers.image.title="galaxioteam/base-jdk"
 LABEL org.opencontainers.image.description="Stripped Debian base with JDK and galaxio-cli. Foundation for all Gatling builder images."
+LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images"
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
+LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
 ARG GALAXIO_CLI_VERSION
 

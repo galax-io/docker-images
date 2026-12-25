@@ -10,10 +10,10 @@ ARG SCALA_CHECKSUM=1834d09fd5c78ec77e9a933ab76c724280a8ec9595a332a6112823787a9ac
 ARG GATLING_VERSION=3.13.5
 ARG GATLING_SBT_VERSION=4.18.1
 ARG PICATINNY_VERSION=1.31.0
-ARG GALAXIO_CLI_VERSION=0.21.0
+ARG GALAXIO_CLI_VERSION=0.22.0
 # SHA256 checksum of galaxio-cli binary release for verification.
 # See: https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=f0b88607b32e516bc87f77a3d6b1cfca2798b10e99fb5e704f94e35f1392b6b5
+ARG GALAXIO_CLI_CHECKSUM=c0f3a1c2c21030406bef16a14933e1b176020f440a2b964b1332e0e79b268d92
 
 # Warmup: official sbt image (has JDK + sbt + scala + bash + curl)
 # Uses `galaxio template init` with all plugins (kafka, jdbc, amqp) enabled

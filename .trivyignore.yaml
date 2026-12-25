@@ -1,54 +1,6 @@
 # Trivy ignore policy for galax-io/docker-images.
 # Every entry MUST include `expired_at` (YYYY-MM-DD) and a `statement` explaining why it is accepted.
 vulnerabilities:
-  # Group 1: galaxio-cli v0.21.0 (latest published release; built with Go 1.27.1).
-  # Fixed in Go 1.27.5+; remove once galaxio-cli releases a rebuilt binary.
-  - id: CVE-2026-111943
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib (fixed in Go 1.27.3); remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-78667
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib (fixed in Go 1.27.2); remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-78669
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib; remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-97031
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib; remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-97044
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib (fixed in Go 1.27.5); remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-97048
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib; remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-97049
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib; remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-97050
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib (fixed in Go 1.27.5); remove after galaxio-cli rebuild on Go 1.27.5+."
-  - id: CVE-2026-97053
-    paths:
-      - usr/local/bin/galaxio
-    expired_at: 2027-01-25
-    statement: "galaxio-cli v0.21.0 Go 1.27.1 stdlib (fixed in Go 1.27.5); remove after galaxio-cli rebuild on Go 1.27.5+."
-
   # Group 2: Transitive JARs cached by pinned Gatling 3.13.5 and build tools.
   # Gatling is intentionally held at 3.13.5; remove when Gatling is upgraded.
   - id: CVE-2024-47554

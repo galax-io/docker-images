@@ -14,8 +14,6 @@ env:
   BUILDKIT_VERSION: v0.30.0
   # SHA-256 of buildkit-v<VERSION>.linux-amd64.tar.gz — update when bumping BUILDKIT_VERSION.
   BUILDKIT_CHECKSUM: "2da148c50540409988c837e62b72176e4a9ad7855548a2dd6ea1cd0c0d2d360d"
-  # SHA-256 of buildkit-v<VERSION>.linux-arm64.tar.gz, for the agent runner's arm64 build.
-  BUILDKIT_CHECKSUM_ARM64: "d0c9601e49f441dcc5c6493c884275a5470dcc9c188c96573c4dd503f2fde97d"
 
   BUILD_CONTEXT: .
   CACHE_REPOSITORY: galaxioteam/buildkit-cache
@@ -27,8 +25,7 @@ env:
   MAVEN_VERSION: 3.9.9
   GRADLE_VERSION: 8.10.2
 
-# A pull request writes nothing to Docker Hub, neither an image nor a cache: it builds base-jdk, the agent runner and
-# the agent builder.
+# A pull request writes nothing to Docker Hub, neither an image nor a cache: it builds base-jdk.
 # The Gatling chain takes each parent from the registry, so it and its smoke tests run only when this workflow is
 # started by hand, which pushes SHA tags (never latest or version tags). Until the CI rework of backlog#291.
 
@@ -40,7 +37,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      agent_runner: ${{ steps.filter.outputs.agent_runner }}
       jdk: ${{ steps.filter.outputs.jdk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,7 +53,6 @@ jobs:
           PUSH_AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
-          agent_runner="false"
           jdk="false"
 
           has_changes() {
@@ -74,7 +69,6 @@ jobs:
           }
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" || ( "$EVENT_NAME" == "pull_request" && "$BASE_REF" == release/* ) ]]; then
-            agent_runner="true"
             jdk="true"
           else
             fail_open="false"
@@ -96,90 +90,16 @@ jobs:
             fi
 
             if [[ "$fail_open" == "true" ]]; then
-              agent_runner="true"
               jdk="true"
             else
-              if has_changes galaxio-agent-runner.Dockerfile galaxio-agent-builder.Dockerfile resources/agent-java.sh .dockerignore .github/scripts/buildkit-build.sh .github/workflows/pull-request-build.yml; then
-                agent_runner="true"
-              fi
               if has_changes java.Dockerfile .dockerignore .github/scripts/buildkit-build.sh .github/workflows/pull-request-build.yml; then
                 jdk="true"
               fi
             fi
           fi
 
-          echo "agent_runner=${agent_runner}" >> "$GITHUB_OUTPUT"
           echo "jdk=${jdk}" >> "$GITHUB_OUTPUT"
-          echo "Scope: agent_runner=${agent_runner} jdk=${jdk}"
-
-  # No Docker Hub login: each build proves its image (its Dockerfile's last step) and writes nothing to a registry.
-  build-agent-runner:
-    name: Build agent runner and builder (${{ matrix.arch }})
-    needs: [changes]
-    if: needs.changes.outputs.agent_runner == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up BuildKit
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          checksum="${BUILDKIT_CHECKSUM}"
-          if [[ "${ARCH}" == arm64 ]]; then
-            checksum="${BUILDKIT_CHECKSUM_ARM64}"
-          fi
-          curl -fsSL \
-            "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" \
-            -o /tmp/buildkit.tgz
-          echo "${checksum}  /tmp/buildkit.tgz" | sha256sum -c -
-          tmp_dir="$(mktemp -d)"
-          tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
-          sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
-          sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
-          rm -rf "${tmp_dir}" /tmp/buildkit.tgz
-          buildctl --version
-
-      # The runner goes to an OCI layout on this machine, which the builder is then built on.
-      - name: Build the agent runner, publishing nothing
-        env:
-          IMAGE_NAME: galaxioteam/galaxio-agent-runner
-          IMAGE_TAGS: ${{ github.sha }}
-          DOCKERFILE_PATH: galaxio-agent-runner.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
-          PUSH_IMAGE: 'false'
-          CACHE_EXPORT: 'false'
-          OCI_LAYOUT_DIR: ${{ runner.temp }}/agent-runner-oci
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
-
-      - name: Build the agent builder on it, publishing nothing
-        env:
-          IMAGE_NAME: galaxioteam/galaxio-agent-builder
-          IMAGE_TAGS: ${{ github.sha }}
-          DOCKERFILE_PATH: galaxio-agent-builder.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-builder-${{ matrix.arch }}
-          PUSH_IMAGE: 'false'
-          CACHE_EXPORT: 'false'
-          BUILD_ARGS: RUNNER_IMAGE=agent-runner
-          OCI_CONTEXT: agent-runner=${{ runner.temp }}/agent-runner-oci
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
+          echo "Scope: jdk=${jdk}"
 
   build-jdk:
     name: Build base-jdk ${{ matrix.java-version }}

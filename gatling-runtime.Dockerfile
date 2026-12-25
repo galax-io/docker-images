@@ -10,8 +10,9 @@
 ARG BUILDER_IMAGE=galaxioteam/gatling-sbt-builder
 ARG BUILDER_TOOL=sbt
 ARG BUILDER_VERSION=latest
+ARG BUILDER_REF=${BUILDER_IMAGE}:${BUILDER_VERSION}
 
-FROM ${BUILDER_IMAGE}:${BUILDER_VERSION}
+FROM ${BUILDER_REF}
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"

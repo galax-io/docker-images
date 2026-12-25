@@ -9,6 +9,7 @@
 
 ARG RUNTIME_IMAGE=galaxioteam/gatling-sbt-runtime
 ARG RUNTIME_VERSION=latest
+ARG RUNTIME_REF=${RUNTIME_IMAGE}:${RUNTIME_VERSION}
 
 
 FROM debian:bookworm-slim AS debug-tools
@@ -55,7 +56,7 @@ RUN mkdir -p /debug-root/usr/bin /debug-root/usr/lib/x86_64-linux-gnu /debug-roo
     done
 
 
-FROM ${RUNTIME_IMAGE}:${RUNTIME_VERSION}
+FROM ${RUNTIME_REF}
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"

@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
+ARG BASE_IMAGE=galaxioteam/base-jdk
+ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
 ARG MAVEN_VERSION=3.9.9
 ARG GATLING_VERSION=3.13.5
 
@@ -89,7 +91,7 @@ RUN cd project && \
     find /root/.m2 -name "*.lastUpdated" -type f -delete
 
 
-FROM galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VERSION}
+FROM ${BASE_REF}
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"

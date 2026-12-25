@@ -26,8 +26,10 @@ fail() {
 echo "Smoke-testing image: $IMAGE"
 echo ""
 
-# Pull image once so docker run output is not mixed into captured variables.
-docker pull "$IMAGE" >/dev/null 2>&1
+# Pull image only when not already present locally (avoids registry pulls for locally loaded images).
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  docker pull "$IMAGE" >/dev/null 2>&1
+fi
 
 # Test 1: container runs as non-root user (UID 65532 = nonroot)
 UID_OUTPUT=$(docker run --rm "$IMAGE" "id -u")

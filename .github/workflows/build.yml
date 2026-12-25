@@ -7,574 +7,78 @@ on:
     tags:
       - 'v*'
 
-env:
-  BUILDKIT_VERSION: v0.30.0
-  # SHA-256 of buildkit-v<VERSION>.linux-amd64.tar.gz — update when bumping BUILDKIT_VERSION.
-  BUILDKIT_CHECKSUM: "2da148c50540409988c837e62b72176e4a9ad7855548a2dd6ea1cd0c0d2d360d"
-  # SHA-256 of buildkit-v<VERSION>.linux-arm64.tar.gz, for the agent runner's arm64 build.
-  BUILDKIT_CHECKSUM_ARM64: "d0c9601e49f441dcc5c6493c884275a5470dcc9c188c96573c4dd503f2fde97d"
-
-  BUILD_CONTEXT: .
-  CACHE_REPOSITORY: galaxioteam/buildkit-cache
-  GATLING_VERSION: 3.13.5
-  GATLING_SBT_VERSION: 4.18.1
-  SBT_VERSION: 1.11.3
-  PICATINNY_VERSION: 1.12.3
-  GALAXIO_CLI_VERSION: 0.6.1
-  MAVEN_VERSION: 3.9.9
-  GRADLE_VERSION: 8.10.2
+concurrency:
+  group: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || format('{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress: false
 
 jobs:
-  changes:
-    name: Detect Changed Scope
+  prepare:
+    name: Detect Scope and Release Tag
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      jdk: ${{ steps.filter.outputs.jdk }}
-      gatling_chain: ${{ steps.filter.outputs.gatling_chain }}
-      agent_runner: ${{ steps.filter.outputs.agent_runner }}
+      jdk: ${{ steps.scope.outputs.jdk }}
+      gatling_tools: ${{ steps.scope.outputs.gatling_tools }}
+      gatling_any: ${{ steps.scope.outputs.gatling_any }}
+      agent_runner: ${{ steps.scope.outputs.agent_runner }}
+      last_tag: ${{ steps.scope.outputs.last_tag }}
+      release_tag: ${{ steps.scope.outputs.release_tag }}
+      release_version: ${{ steps.scope.outputs.release_version }}
+      base_jdk_version: ${{ steps.scope.outputs.base_jdk_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Classify changed paths
-        id: filter
+
+      - name: Classify changed scope
+        id: scope
         shell: bash
         env:
           GITHUB_REF: ${{ github.ref }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_AFTER: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          jdk="false"
-          gatling_chain="false"
-          agent_runner="false"
-
-          has_changes() {
-            local rc=0
-            git diff --quiet --no-renames "$BASE" "$HEAD" -- "$@" || rc=$?
-            case "$rc" in
-              0) return 1 ;;
-              1) return 0 ;;
-              *)
-                echo "::warning::git diff exited $rc for ($*); failing open" >&2
-                return 0
-                ;;
-            esac
-          }
-
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            jdk="true"
-            gatling_chain="true"
-            agent_runner="true"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            git fetch --tags --force --prune
+            MODE=tag CURRENT_TAG="${GITHUB_REF_NAME}" ./.github/scripts/detect-scope.sh
           else
-            BASE="$PUSH_BEFORE"
-            HEAD="$PUSH_AFTER"
-            if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]] \
-              || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null \
-              || ! git cat-file -e "${HEAD}^{commit}" 2>/dev/null; then
-              jdk="true"
-              gatling_chain="true"
-              agent_runner="true"
-            else
-              if has_changes java.Dockerfile .dockerignore .github/scripts/buildkit-build.sh .github/workflows/build.yml; then
-                jdk="true"
-                gatling_chain="true"
-              fi
-              if has_changes gatling-debug.Dockerfile gatling-gradle-builder.Dockerfile gatling-maven-builder.Dockerfile gatling-runtime.Dockerfile gatling-sbt-builder.Dockerfile resources/.sbtopts resources/sbt-warmup.sh; then
-                # build-gatling-chain passes BASE_VERSION=github.sha, so base-jdk:<java>-<sha> must exist too.
-                jdk="true"
-                gatling_chain="true"
-              fi
-              if has_changes galaxio-agent-runner.Dockerfile galaxio-agent-builder.Dockerfile resources/agent-java.sh .dockerignore .github/scripts/buildkit-build.sh .github/workflows/build.yml; then
-                agent_runner="true"
-              fi
-            fi
+            MODE=main BASE_SHA="${BASE_SHA}" HEAD_SHA="${HEAD_SHA}" ./.github/scripts/detect-scope.sh
           fi
 
-          echo "jdk=${jdk}" >> "$GITHUB_OUTPUT"
-          echo "gatling_chain=${gatling_chain}" >> "$GITHUB_OUTPUT"
-          echo "agent_runner=${agent_runner}" >> "$GITHUB_OUTPUT"
-          echo "Scope: jdk=${jdk} gatling_chain=${gatling_chain} agent_runner=${agent_runner}"
-
-  prepare-release:
-    name: Prepare Release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  images:
+    name: Build Images
+    needs: [prepare]
+    if: ${{ needs.prepare.outputs.jdk == 'true' || needs.prepare.outputs.gatling_any == 'true' || needs.prepare.outputs.agent_runner == 'true' }}
     permissions:
       contents: read
-    outputs:
-      last_tag: ${{ steps.bump.outputs.last_tag }}
-      release_tag: ${{ steps.bump.outputs.tag }}
-      release_version: ${{ steps.bump.outputs.version }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Read the release tag
-        id: bump
-        # Only a pushed `v*` tag releases; its name is the version. The version is chosen
-        # by scripts/release.sh of galaxio-sdlc-backlog, never here.
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          git fetch --tags --force --prune
-
-          CURRENT_TAG="${GITHUB_REF_NAME}"
-          LAST_TAG="$(git tag --sort=-version:refname --list 'v*' | grep -Fxv "${CURRENT_TAG}" | head -n 1 || true)"
-
-          echo "last_tag=${LAST_TAG}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${CURRENT_TAG}" >> "${GITHUB_OUTPUT}"
-          echo "version=${CURRENT_TAG#v}" >> "${GITHUB_OUTPUT}"
-
-  build-jdk:
-    name: Build base-jdk ${{ matrix.java-version }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    needs:
-      - prepare-release
-      - changes
-    if: (github.ref_name == 'main' && needs.changes.outputs.jdk == 'true') || startsWith(github.ref, 'refs/tags/')
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        java-version: ['17', '21']
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up BuildKit
-        run: |
-          set -euo pipefail
-          curl -fsSL \
-            "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz" \
-            -o /tmp/buildkit.tgz
-          echo "${BUILDKIT_CHECKSUM}  /tmp/buildkit.tgz" | sha256sum -c -
-          tmp_dir="$(mktemp -d)"
-          tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
-          sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
-          sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
-          rm -rf "${tmp_dir}" /tmp/buildkit.tgz
-          buildctl --version
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Prepare build metadata
-        id: meta
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          release_version="${{ needs.prepare-release.outputs.release_version }}"
-          release_tag="${{ needs.prepare-release.outputs.release_tag }}"
-          image_name="galaxioteam/base-jdk"
-          dockerfile_path="java.Dockerfile"
-          cache_ref="${CACHE_REPOSITORY}:base-jdk-${{ matrix.java-version }}"
-
-          # A pushed v* tag is a release: prepare-release then has a release_tag.
-          if [[ -n "${release_tag}" ]]; then
-            image_tags="${{ matrix.java-version }}-${release_version}"$'\n'"${{ matrix.java-version }}-${release_tag}"
-            base_version="${release_version}"
-          else
-            # Push both the mutable :<java> tag and an immutable :<java>-<sha> tag so that
-            # downstream jobs referencing base-jdk:<java>-<sha> can resolve the image.
-            image_tags="${{ matrix.java-version }}"$'\n'"${{ matrix.java-version }}-${{ github.sha }}"
-            base_version="${{ github.sha }}"
-          fi
-
-          build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION=${{ matrix.java-version }}'
-
-          {
-            echo "image_name=${image_name}"
-            echo "dockerfile_path=${dockerfile_path}"
-            echo "cache_ref=${cache_ref}"
-            echo "image_tags<<EOF"
-            printf '%s\n' "${image_tags}"
-            echo "EOF"
-            echo "build_args<<EOF"
-            printf '%s\n' "${build_args}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Build and push image with BuildKit
-        env:
-          IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
-          IMAGE_TAGS: ${{ steps.meta.outputs.image_tags }}
-          DOCKERFILE_PATH: ${{ steps.meta.outputs.dockerfile_path }}
-          CACHE_REF: ${{ steps.meta.outputs.cache_ref }}
-          BUILD_ARGS: ${{ steps.meta.outputs.build_args }}
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
-
-  build-gatling-chain:
-    name: Build gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    needs:
-      - prepare-release
-      - changes
-      - build-jdk
-    if: (github.ref_name == 'main' && needs.changes.outputs.gatling_chain == 'true') || startsWith(github.ref, 'refs/tags/')
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        java-version: ['17', '21']
-        tool: ['sbt', 'maven', 'gradle']
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up BuildKit
-        run: |
-          set -euo pipefail
-          curl -fsSL \
-            "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz" \
-            -o /tmp/buildkit.tgz
-          echo "${BUILDKIT_CHECKSUM}  /tmp/buildkit.tgz" | sha256sum -c -
-          tmp_dir="$(mktemp -d)"
-          tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
-          sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
-          sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
-          rm -rf "${tmp_dir}" /tmp/buildkit.tgz
-          buildctl --version
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Prepare builder metadata
-        id: builder-meta
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          release_version="${{ needs.prepare-release.outputs.release_version }}"
-          release_tag="${{ needs.prepare-release.outputs.release_tag }}"
-          tool="${{ matrix.tool }}"
-          java_version="${{ matrix.java-version }}"
-          base_version="${release_version}"
-
-          image_name="galaxioteam/gatling-${tool}-builder"
-          dockerfile_path="gatling-${tool}-builder.Dockerfile"
-          cache_ref="${CACHE_REPOSITORY}:gatling-${tool}-builder-${java_version}"
-
-          if [[ -n "${release_tag}" ]]; then
-            image_tags="${java_version}-${release_version}"$'\n'"${java_version}-${release_tag}"
-            base_version="${release_version}"
-          else
-            image_tags="${java_version}"$'\n'"${java_version}-${{ github.sha }}"
-            base_version="${{ github.sha }}"
-          fi
-
-          case "${tool}" in
-            sbt)
-              build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${java_version}"$'\nSBT_VERSION='"${SBT_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"$'\nGATLING_SBT_VERSION='"${GATLING_SBT_VERSION}"$'\nPICATINNY_VERSION='"${PICATINNY_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"
-              ;;
-            maven)
-              build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${java_version}"$'\nMAVEN_VERSION='"${MAVEN_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"
-              ;;
-            gradle)
-              build_args=$'BASE_VERSION='"${base_version}"$'\nJAVA_VERSION='"${java_version}"$'\nGRADLE_VERSION='"${GRADLE_VERSION}"$'\nGATLING_VERSION='"${GATLING_VERSION}"
-              ;;
-          esac
-
-          {
-            echo "image_name=${image_name}"
-            echo "dockerfile_path=${dockerfile_path}"
-            echo "cache_ref=${cache_ref}"
-            echo "image_tags<<EOF"
-            printf '%s\n' "${image_tags}"
-            echo "EOF"
-            echo "build_args<<EOF"
-            printf '%s\n' "${build_args}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Build and push builder image
-        env:
-          IMAGE_NAME: ${{ steps.builder-meta.outputs.image_name }}
-          IMAGE_TAGS: ${{ steps.builder-meta.outputs.image_tags }}
-          DOCKERFILE_PATH: ${{ steps.builder-meta.outputs.dockerfile_path }}
-          CACHE_REF: ${{ steps.builder-meta.outputs.cache_ref }}
-          BUILD_ARGS: ${{ steps.builder-meta.outputs.build_args }}
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
-
-      - name: Prepare runtime metadata
-        id: runtime-meta
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          release_version="${{ needs.prepare-release.outputs.release_version }}"
-          release_tag="${{ needs.prepare-release.outputs.release_tag }}"
-          tool="${{ matrix.tool }}"
-          java_version="${{ matrix.java-version }}"
-
-          builder_image="galaxioteam/gatling-${tool}-builder"
-          image_name="galaxioteam/gatling-${tool}-runtime"
-          dockerfile_path="gatling-runtime.Dockerfile"
-          cache_ref="${CACHE_REPOSITORY}:gatling-${tool}-runtime-${java_version}"
-
-          if [[ -n "${release_tag}" ]]; then
-            builder_version="${java_version}-${release_version}"
-            image_tags="${java_version}-${release_version}"$'\n'"${java_version}-${release_tag}"
-          else
-            builder_version="${java_version}"
-            image_tags="${java_version}"$'\n'"${java_version}-${{ github.sha }}"
-          fi
-
-          build_args=$'BUILDER_IMAGE='"${builder_image}"$'\nBUILDER_VERSION='"${builder_version}"$'\nBUILDER_TOOL='"${tool}"
-
-          {
-            echo "image_name=${image_name}"
-            echo "dockerfile_path=${dockerfile_path}"
-            echo "cache_ref=${cache_ref}"
-            echo "image_tags<<EOF"
-            printf '%s\n' "${image_tags}"
-            echo "EOF"
-            echo "build_args<<EOF"
-            printf '%s\n' "${build_args}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Build and push runtime image
-        env:
-          IMAGE_NAME: ${{ steps.runtime-meta.outputs.image_name }}
-          IMAGE_TAGS: ${{ steps.runtime-meta.outputs.image_tags }}
-          DOCKERFILE_PATH: ${{ steps.runtime-meta.outputs.dockerfile_path }}
-          CACHE_REF: ${{ steps.runtime-meta.outputs.cache_ref }}
-          BUILD_ARGS: ${{ steps.runtime-meta.outputs.build_args }}
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
-
-      - name: Runtime smoke test
-        shell: bash
-        run: |
-          set -euo pipefail
-          IMAGE="${{ steps.runtime-meta.outputs.image_name }}:$(printf '%s' '${{ steps.runtime-meta.outputs.image_tags }}' | head -n1)"
-          tests/test_runtime_smoke.sh "$IMAGE"
-
-      - name: Prepare debug metadata
-        id: debug-meta
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          release_version="${{ needs.prepare-release.outputs.release_version }}"
-          release_tag="${{ needs.prepare-release.outputs.release_tag }}"
-          tool="${{ matrix.tool }}"
-          java_version="${{ matrix.java-version }}"
-
-          runtime_image="galaxioteam/gatling-${tool}-runtime"
-          image_name="galaxioteam/gatling-${tool}-debug"
-          dockerfile_path="gatling-debug.Dockerfile"
-          cache_ref="${CACHE_REPOSITORY}:gatling-${tool}-debug-${java_version}"
-
-          if [[ -n "${release_tag}" ]]; then
-            runtime_version="${java_version}-${release_version}"
-            image_tags="${java_version}-${release_version}"$'\n'"${java_version}-${release_tag}"
-          else
-            runtime_version="${java_version}"
-            image_tags="${java_version}"$'\n'"${java_version}-${{ github.sha }}"
-          fi
-
-          build_args=$'RUNTIME_IMAGE='"${runtime_image}"$'\nRUNTIME_VERSION='"${runtime_version}"
-
-          {
-            echo "image_name=${image_name}"
-            echo "dockerfile_path=${dockerfile_path}"
-            echo "cache_ref=${cache_ref}"
-            echo "image_tags<<EOF"
-            printf '%s\n' "${image_tags}"
-            echo "EOF"
-            echo "build_args<<EOF"
-            printf '%s\n' "${build_args}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Build and push debug image
-        env:
-          IMAGE_NAME: ${{ steps.debug-meta.outputs.image_name }}
-          IMAGE_TAGS: ${{ steps.debug-meta.outputs.image_tags }}
-          DOCKERFILE_PATH: ${{ steps.debug-meta.outputs.dockerfile_path }}
-          CACHE_REF: ${{ steps.debug-meta.outputs.cache_ref }}
-          BUILD_ARGS: ${{ steps.debug-meta.outputs.build_args }}
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
-
-  integration-tests:
-    name: Smoke-test gatling-${{ matrix.tool }}-runtime (java ${{ matrix.java-version }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    needs:
-      - prepare-release
-      - changes
-      - build-gatling-chain
-    if: (github.ref_name == 'main' && needs.changes.outputs.gatling_chain == 'true') || startsWith(github.ref, 'refs/tags/')
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        java-version: ['17', '21']
-        tool: ['sbt', 'maven', 'gradle']
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Determine runtime image tag
-        id: image
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          tool="${{ matrix.tool }}"
-          java_version="${{ matrix.java-version }}"
-          release_version="${{ needs.prepare-release.outputs.release_version }}"
-          release_tag="${{ needs.prepare-release.outputs.release_tag }}"
-
-          if [[ -n "${release_tag}" ]]; then
-            tag="${java_version}-${release_version}"
-          else
-            # Use SHA-tagged image pushed by build-gatling-chain in this same run to prevent drift.
-            tag="${java_version}-${{ github.sha }}"
-          fi
-
-          echo "ref=galaxioteam/gatling-${tool}-runtime:${tag}" >> "${GITHUB_OUTPUT}"
-
-      - name: Pull runtime image
-        run: docker pull "${{ steps.image.outputs.ref }}"
-
-      - name: Run Gatling BasicSimulation smoke test
-        env:
-          IMAGE: ${{ steps.image.outputs.ref }}
-          TOOL: ${{ matrix.tool }}
-        run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"
-
-  # Each platform is built on a runner of its own; a release pushes both and the next job joins them. Without a
-  # release the build only proves the image and writes nothing to the registry.
-  build-agent-runner:
-    name: Build agent runner (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    needs:
-      - prepare-release
-      - changes
-    if: (github.ref_name == 'main' && needs.changes.outputs.agent_runner == 'true') || startsWith(github.ref, 'refs/tags/')
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up BuildKit
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          checksum="${BUILDKIT_CHECKSUM}"
-          if [[ "${ARCH}" == arm64 ]]; then
-            checksum="${BUILDKIT_CHECKSUM_ARM64}"
-          fi
-          curl -fsSL \
-            "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-${ARCH}.tar.gz" \
-            -o /tmp/buildkit.tgz
-          echo "${checksum}  /tmp/buildkit.tgz" | sha256sum -c -
-          tmp_dir="$(mktemp -d)"
-          tar -C "${tmp_dir}" -xzf /tmp/buildkit.tgz
-          sudo install -m 0755 "${tmp_dir}/bin/buildctl" /usr/local/bin/buildctl
-          sudo install -m 0755 "${tmp_dir}/bin/buildkitd" /usr/local/bin/buildkitd
-          rm -rf "${tmp_dir}" /tmp/buildkit.tgz
-          buildctl --version
-
-      - name: Log in to Docker Hub
-        if: needs.prepare-release.outputs.release_tag != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Build the agent runner, pushing it in a release
-        env:
-          IMAGE_NAME: galaxioteam/galaxio-agent-runner
-          IMAGE_TAGS: ${{ needs.prepare-release.outputs.release_version || github.sha }}-${{ matrix.arch }}
-          DOCKERFILE_PATH: galaxio-agent-runner.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:agent-runner-${{ matrix.arch }}
-          PUSH_IMAGE: ${{ needs.prepare-release.outputs.release_tag != '' }}
-          CACHE_EXPORT: ${{ needs.prepare-release.outputs.release_tag != '' }}
-          CONTEXT_DIR: ${{ env.BUILD_CONTEXT }}
-        run: ./.github/scripts/buildkit-build.sh
-
-  publish-agent-runner:
-    name: Publish the agent runner
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    needs:
-      - prepare-release
-      - build-agent-runner
-    if: needs.prepare-release.outputs.release_tag != ''
-    permissions:
-      contents: read
-    steps:
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Join the two platforms under the version tags
-        env:
-          IMAGE: galaxioteam/galaxio-agent-runner
-          VERSION: ${{ needs.prepare-release.outputs.release_version }}
-          TAG: ${{ needs.prepare-release.outputs.release_tag }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create \
-            --tag "${IMAGE}:${VERSION}" \
-            --tag "${IMAGE}:${TAG}" \
-            "${IMAGE}:${VERSION}-amd64" \
-            "${IMAGE}:${VERSION}-arm64"
+      packages: write
+    uses: ./.github/workflows/_build-images.yml
+    with:
+      jdk: ${{ needs.prepare.outputs.jdk == 'true' }}
+      gatling_tools: ${{ needs.prepare.outputs.gatling_tools }}
+      gatling_any: ${{ needs.prepare.outputs.gatling_any == 'true' }}
+      agent_runner: ${{ needs.prepare.outputs.agent_runner == 'true' }}
+      agent_builder: false
+      push_images: ${{ startsWith(github.ref, 'refs/tags/') }}
+      cache_export: true
+      release_version: ${{ needs.prepare.outputs.release_version }}
+      release_tag: ${{ needs.prepare.outputs.release_tag }}
+      base_jdk_version: ${{ needs.prepare.outputs.base_jdk_version }}
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
 
   changelog:
     name: Generate Changelog
+    needs: [prepare]
+    if: ${{ needs.prepare.outputs.release_tag != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    needs: prepare-release
-    if: needs.prepare-release.outputs.release_tag != ''
     permissions:
       contents: read
     outputs:
@@ -585,51 +89,74 @@ jobs:
         uses: mikepenz/release-changelog-builder-action@fd5e5bd95bc816fdb5da704f80acfdb18895aca6 # v6.6.0
         with:
           mode: COMMIT
-          fromTag: ${{ needs.prepare-release.outputs.last_tag }}
-          toTag: ${{ needs.prepare-release.outputs.release_tag }}
+          fromTag: ${{ needs.prepare.outputs.last_tag }}
+          toTag: ${{ needs.prepare.outputs.release_tag }}
           configuration: .github/changelog/release-changelog-builder.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   github-release:
     name: Create GitHub Release
+    needs: [prepare, images, changelog]
+    if: ${{ !cancelled() && needs.prepare.outputs.release_tag != '' && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    if: needs.prepare-release.outputs.release_tag != ''
-    needs:
-      - prepare-release
-      - build-jdk
-      - build-gatling-chain
-      - integration-tests
-      - publish-agent-runner
-      - changelog
     permissions:
       contents: write
     steps:
+      - name: Render release body
+        env:
+          CHANGELOG: ${{ needs.changelog.outputs.changelog }}
+          VERSION: ${{ needs.prepare.outputs.release_version }}
+          LAST_TAG: ${{ needs.prepare.outputs.last_tag }}
+          JDK: ${{ needs.prepare.outputs.jdk }}
+          GATLING_TOOLS: ${{ needs.prepare.outputs.gatling_tools }}
+          GATLING_ANY: ${{ needs.prepare.outputs.gatling_any }}
+          AGENT_RUNNER: ${{ needs.prepare.outputs.agent_runner }}
+        run: |
+          set -euo pipefail
+          body="${RUNNER_TEMP}/release-body.md"
+          printf '%s\n' "${CHANGELOG}" >"${body}"
+
+          if [[ "${JDK}" == "true" || "${GATLING_ANY}" == "true" ]]; then
+            {
+              echo ""
+              echo "## Docker images"
+              echo ""
+              echo "| Image | Java 17 | Java 21 |"
+              echo "|-------|---------|---------|"
+              if [[ "${JDK}" == "true" ]]; then
+                echo "| \`galaxioteam/base-jdk\` | \`17-${VERSION}\` | \`21-${VERSION}\` |"
+              fi
+              while IFS= read -r tool; do
+                [[ -n "${tool}" ]] || continue
+                for kind in builder runtime debug; do
+                  echo "| \`galaxioteam/gatling-${tool}-${kind}\` | \`17-${VERSION}\` | \`21-${VERSION}\` |"
+                done
+              done < <(jq -r '.[]' <<<"${GATLING_TOOLS}")
+            } >>"${body}"
+          fi
+
+          if [[ "${AGENT_RUNNER}" == "true" ]]; then
+            {
+              echo ""
+              echo "## Agent runner"
+              echo ""
+              echo "\`galaxioteam/galaxio-agent-runner:${VERSION}\` (linux/amd64, linux/arm64)"
+            } >>"${body}"
+          fi
+
+          if [[ "${JDK}" != "true" && "${GATLING_ANY}" != "true" && "${AGENT_RUNNER}" != "true" ]]; then
+            {
+              echo ""
+              echo "No images changed since \`${LAST_TAG}\`; no new images were published."
+            } >>"${body}"
+          fi
+
       - name: Create release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          tag_name: ${{ needs.prepare-release.outputs.release_tag }}
-          body: |
-            ${{ needs.changelog.outputs.changelog }}
-
-            ## Docker images
-
-            | Image | Java 17 | Java 21 |
-            |-------|---------|---------|
-            | `galaxioteam/base-jdk` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-sbt-builder` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-maven-builder` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-gradle-builder` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-sbt-runtime` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-maven-runtime` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-gradle-runtime` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-sbt-debug` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-maven-debug` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-            | `galaxioteam/gatling-gradle-debug` | `17-${{ needs.prepare-release.outputs.release_version }}` | `21-${{ needs.prepare-release.outputs.release_version }}` |
-
-            ## Agent runner
-
-            `galaxioteam/galaxio-agent-runner:${{ needs.prepare-release.outputs.release_version }}` (linux/amd64, linux/arm64)
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          body_path: ${{ runner.temp }}/release-body.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

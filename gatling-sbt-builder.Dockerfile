@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 ARG JAVA_VERSION=21
 ARG BASE_VERSION=latest
+ARG BASE_IMAGE=galaxioteam/base-jdk
+ARG BASE_REF=${BASE_IMAGE}:${JAVA_VERSION}-${BASE_VERSION}
 ARG SBT_VERSION=1.11.3
 ARG GATLING_VERSION=3.13.5
 ARG GATLING_SBT_VERSION=4.18.1
@@ -62,7 +64,7 @@ RUN chmod +x /home/sbtuser/sbt-warmup.sh && \
     find /home/sbtuser/.cache/ -name "*.lock" -type f -delete
 
 
-FROM galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VERSION}
+FROM ${BASE_REF}
 
 LABEL maintainer="Galaxio Team"
 LABEL authors="i.akhaltsev"

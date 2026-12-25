@@ -93,6 +93,15 @@ if [[ "${CACHE_EXPORT}" == "true" ]]; then
   cache_export_args+=(--export-cache "type=registry,ref=${CACHE_REF},mode=max,image-manifest=true,oci-mediatypes=true")
 fi
 
+metadata_args=()
+if [[ -n "${METADATA_FILE:-}" ]]; then
+  metadata_args+=(--metadata-file "${METADATA_FILE}")
+fi
+
+if [[ -n "${METRICS_FILE:-}" ]]; then
+  common_buildctl_args+=(--progress=plain)
+fi
+
 echo "Building ${IMAGE_NAME} from ${DOCKERFILE_PATH}"
 printf 'Tags:\n%s\n' "${IMAGE_TAGS}"
 printf 'Cache ref: %s\n' "${CACHE_REF}"
@@ -128,9 +137,60 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 run_buildctl() {
-  if ! buildctl "$@"; then
-    cat "${buildkit_log}" >&2
-    return 1
+  local record_metrics="$1"
+  shift
+  local start_ts end_ts duration_s progress_log total_steps cached_steps cache_hit_pct rc
+  if [[ "${record_metrics}" == "true" && -n "${METRICS_FILE:-}" ]]; then
+    progress_log="$(mktemp)"
+    start_ts="$(date +%s)"
+    rc=0
+    buildctl "$@" 2>"${progress_log}" || rc=$?
+    cat "${progress_log}" >&2
+    end_ts="$(date +%s)"
+    duration_s="$((end_ts - start_ts))"
+    if [[ "${rc}" -ne 0 ]]; then
+      cat "${buildkit_log}" >&2
+      rm -f "${progress_log}"
+      return "${rc}"
+    fi
+    read -r total_steps cached_steps < <(
+      awk '
+        /^#[0-9]+ / {
+          id = $1
+          if ($2 != "[internal]" && $0 ~ /^#[0-9]+ \[/) {
+            steps[id] = 1
+          }
+          if ($2 == "CACHED") {
+            cached[id] = 1
+          }
+        }
+        END {
+          t = 0; c = 0
+          for (id in steps) {
+            t++
+            if (id in cached) c++
+          }
+          print t, c
+        }
+      ' "${progress_log}"
+    )
+    if [[ "${total_steps}" -eq 0 ]]; then
+      cache_hit_pct=0
+    else
+      cache_hit_pct="$((cached_steps * 100 / total_steps))"
+    fi
+    {
+      printf 'DURATION_SECONDS=%d\n' "${duration_s}"
+      printf 'TOTAL_STEPS=%d\n' "${total_steps}"
+      printf 'CACHED_STEPS=%d\n' "${cached_steps}"
+      printf 'CACHE_HIT_PCT=%d\n' "${cache_hit_pct}"
+    } >"${METRICS_FILE}"
+    rm -f "${progress_log}"
+  else
+    if ! buildctl "$@"; then
+      cat "${buildkit_log}" >&2
+      return 1
+    fi
   fi
 }
 
@@ -143,14 +203,14 @@ for ((attempt = 0; attempt < 30; attempt++)); do
       docker_tar="$(mktemp)"
       docker_output="type=docker,name=${image_refs[0]},dest=${docker_tar}"
       if [[ -n "${OCI_LAYOUT_DIR:-}" ]]; then
-        run_buildctl "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"}
-        run_buildctl "${common_buildctl_args[@]}" --output "${docker_output}"
+        run_buildctl true "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
+        run_buildctl false "${common_buildctl_args[@]}" --output "${docker_output}"
       else
-        run_buildctl "${common_buildctl_args[@]}" --output "${docker_output}" ${cache_export_args[@]+"${cache_export_args[@]}"}
+        run_buildctl true "${common_buildctl_args[@]}" --output "${docker_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
       fi
       docker load -i "${docker_tar}"
     else
-      run_buildctl "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"}
+      run_buildctl true "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
     fi
     exit 0
   fi

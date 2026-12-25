@@ -325,3 +325,20 @@ assert_eq "v0.10.0" "$(get_out "${out}" last_tag)" "backport v0.10.1 last_tag"
 assert_scope "${out}" "backport v0.10.1" false '["gradle"]' true false false
 assert_eq "0.10.0" "$(get_out "${out}" base_jdk_version)" "backport v0.10.1 base_jdk_version"
 printf 'PASS: backport tag diffs against its ancestor tag, not newer unrelated tags\n'
+
+# 15. Security gates, image budgets, verify-image, and trivyignore trigger all scopes.
+for path in \
+  .github/scripts/verify-image.sh \
+  .github/actions/scan-image/action.yml \
+  .github/actions/sign-and-attest/action.yml \
+  .github/image-budgets.env \
+  .trivyignore.yaml; do
+  sec_repo="${tmpdir}/sec-$(printf '%s' "${path}" | tr '/.' '__')"
+  init_repo "${sec_repo}"
+  base="$(head_sha "${sec_repo}")"
+  commit_change "${sec_repo}" "change ${path}" "${path}" "updated"
+  head="$(head_sha "${sec_repo}")"
+  run_detect "${sec_repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
+  assert_scope "${out}" "security path ${path}" true '["sbt","maven","gradle"]' true true true
+done
+printf 'PASS: security actions, verify-image.sh, image-budgets.env, and .trivyignore.yaml trigger all scopes\n'

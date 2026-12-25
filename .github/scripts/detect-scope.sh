@@ -149,7 +149,12 @@ eval_diff() {
     case "${path}" in
       .dockerignore | \
         .github/scripts/buildkit-build.sh | \
+        .github/scripts/verify-image.sh | \
         .github/actions/setup-buildkit/* | \
+        .github/actions/scan-image/* | \
+        .github/actions/sign-and-attest/* | \
+        .github/image-budgets.env | \
+        .trivyignore.yaml | \
         .github/workflows/_build-images.yml)
         enable_all "${include_builder}"
         ;;

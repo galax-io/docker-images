@@ -28,8 +28,7 @@ installed (the JDK, `galaxio`, the build tool, the warmed caches).
   `65532`, created once in `java.Dockerfile`; the agent runner, outside the chain, creates it in its own
   Dockerfile and is in no other group.
 - `COPY --link` MUST use the numeric `--chown=65532:65532`; a named user with `--link` MUST NOT be used.
-- A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage
-  (as `gatling-debug.Dockerfile` does).
+- A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage.
 
 Rationale: `tests/test_runtime_smoke.sh` and `tests/test_integration.sh` assert UID `65532`; the README
 tells users to run with dropped capabilities and no privilege escalation.
@@ -60,7 +59,7 @@ and release builds.
 - A warmup stage MUST be `FROM` the official tool image (`maven:`, `gradle:`, `sbtscala/scala-sbt`);
   it MUST NOT be assembled from `debian:bookworm-slim` with a JDK copied in.
 - The final stage MUST copy only the artifacts it needs (`COPY --from=...`); JDK `src.zip`, `demo`,
-  `man`, and `/usr/share/{doc,man,info,locale}` stay out of final images.
+  `man`, `jmods`, and `/usr/share/{doc,man,info,locale}` stay out of final images.
 - apt in a build MUST use `RUN --mount=type=cache,target=/var/cache/apt,sharing=locked`.
 - CI images MUST be built through `.github/scripts/buildkit-build.sh` (registry cache in
   `ghcr.io/galax-io/docker-images-cache`), not `docker build`.
@@ -115,6 +114,10 @@ Every behavior change in repository scripts, workflows, or image builds is drive
   failing-then-passing case in `tests/test_buildkit_build.sh` or `tests/test_sbt_warmup.sh`.
 - Every runtime image MUST pass `tests/test_runtime_smoke.sh` and the `BasicSimulation` run against
   `tests/fixtures/<tool>` in CI before it ships.
+- Every built image variant (`base-jdk`, `builder`, `runtime`, `debug`, `agent-runner`, `agent-builder`)
+  MUST pass non-root UID `65532` verification, compressed size and layer budget checks
+  (`.github/scripts/verify-image.sh` against `.github/image-budgets.env`), and pre-push Trivy
+  `CRITICAL,HIGH` CVE scanning (`.github/actions/scan-image`) in CI.
 - Refactoring MUST NOT change a test in the same commit as a behavior change.
 - Comments MUST be used strictly for documentation (public API docs, docstrings, generated or contract documentation), and say why, not what. They MUST NEVER explain hacks, workarounds, or unclear code — fix the underlying code or design instead.
 
@@ -164,12 +167,17 @@ images break silently when one side changes alone.
 
 ### X. Secrets and least privilege
 
-- Docker Hub credentials exist only as the repository secrets `DOCKER_USERNAME` and
-  `DOCKER_PASSWORD`; no credential, token or registry password is committed or baked into an image
-  layer.
-- Every job MUST declare minimal `permissions:`; `pull-request-build.yml` grants only `contents: read`
-  and `packages: read` for GHCR cache pulls, `build.yml` grants `packages: write` for GHCR cache
-  export, and only `github-release` (the GitHub Release) in `build.yml` writes `contents`.
+- Docker Hub credentials exist only as the repository or `production` environment secrets
+  `DOCKER_USERNAME` and `DOCKER_PASSWORD`; no credential, token or registry password is committed or
+  baked into an image layer.
+- Only dedicated `publish-*` release jobs attach `environment: production` and log into Docker Hub
+  (via `secrets: inherit` in `build.yml` only; `pull-request-build.yml` passes no Docker Hub secrets
+  and never uses `secrets: inherit`).
+- Every job MUST declare minimal `permissions:`; `pull-request-build.yml` grants only `contents: read`,
+  `packages: read` for GHCR cache pulls, and `security-events: write` for Trivy SARIF upload.
+  `build.yml` grants `packages: write` for GHCR cache export, `security-events: write` for Trivy SARIF
+  upload, and `id-token: write` / `attestations: write` for keyless `cosign` signing, SBOM, and SLSA
+  provenance attestations; only `github-release` (the GitHub Release) in `build.yml` writes `contents`.
 
 Rationale: a secret in a published layer or a wider token in a job reaches everyone who can read the
 image or change the workflow.
@@ -185,4 +193,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 5.0.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25
+**Version**: 5.1.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25

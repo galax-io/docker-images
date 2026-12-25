@@ -4,6 +4,7 @@
 # - pull-request-build.yml writes nothing to Docker Hub and passes no Docker Hub secrets
 # - build.yml pushes images only on v* tags and serializes releases with concurrency
 # - _build-images.yml uses GHCR cache, never galaxioteam/buildkit-cache, and guards Docker Hub login/push
+# - _build-images.yml builds, tests and publishes the Gatling chain, and nothing names the removed agent images
 
 set -euo pipefail
 
@@ -101,13 +102,47 @@ printf 'PASS: _build-images.yml filters comments when loading versions.env into 
 assert_not_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "USER root" "gatling-debug.Dockerfile must not use USER root"
 printf 'PASS: gatling-debug.Dockerfile has no USER root\n'
 
-# 8. Removed agent images must not reappear in workflows.
-for f in \
-  "${REUSABLE_WORKFLOW}" \
-  "${BUILD_WORKFLOW}" \
-  "${PR_WORKFLOW}" \
-  "${REPO_ROOT}/.github/workflows/security-scan.yml"; do
-  assert_not_contains "${f}" "galaxio-agent-runner" "${f} must not reference galaxio-agent-runner"
-  assert_not_contains "${f}" "galaxio-agent-builder" "${f} must not reference galaxio-agent-builder"
+# 8. The Gatling chain is built, tested and published: its jobs, and the images and tags of a release.
+job_of() { # job
+  awk -v job="  $1:" '$0 == job { found = 1; print; next } found && /^  [^ ]/ { exit } found { print }' "${REUSABLE_WORKFLOW}"
+}
+
+assert_job_has() { # job, text
+  grep -qF -- "$2" <<<"$(job_of "$1")" || fail "_build-images.yml: expected '$2' in the job $1 of the Gatling chain"
+}
+
+for job in build-jdk build-gatling-chain publish-jdk publish-gatling-chain; do
+  assert_job_has "${job}" "  ${job}:"
+  assert_job_has "${job}" "java-version: ['17', '21']"
 done
-printf 'PASS: workflows contain no references to removed agent images\n'
+assert_job_has build-gatling-chain "run: tests/test_runtime_smoke.sh"
+assert_job_has build-gatling-chain "run: tests/run_gatling_simulation.sh"
+# shellcheck disable=SC2016 # the text of the workflow, not an expansion
+release_tags='"${JAVA_VERSION}-${RELEASE_VERSION}"$'"'\\n'"'"${JAVA_VERSION}-${RELEASE_TAG}"'
+assert_job_has publish-jdk 'IMAGE_NAME="galaxioteam/base-jdk"'
+assert_job_has publish-jdk "IMAGE_TAGS=${release_tags}"
+assert_job_has publish-gatling-chain "image_tags=${release_tags}"
+for role in builder runtime debug; do
+  # shellcheck disable=SC2016 # the text of the workflow, not an expansion
+  assert_job_has publish-gatling-chain 'IMAGE_NAME="galaxioteam/gatling-${TOOL}-'"${role}"'"'
+done
+printf 'PASS: _build-images.yml builds, tests and publishes the Gatling chain\n'
+
+# 9. Removed agent images must not reappear: not in a workflow or an action, nor anywhere else in the repository. The
+#    pattern does not match itself, so this file needs no exception.
+AGENT_IMAGES='agent[-_](runner|builder)'
+for f in "${REPO_ROOT}"/.github/workflows/*.yml "${REPO_ROOT}"/.github/actions/*/action.yml; do
+  if found="$(grep -nE "galaxio-agent|agent-java|${AGENT_IMAGES}" "${f}")"; then
+    fail "${f#"${REPO_ROOT}/"} must not name the removed agent images: ${found%%$'\n'*}"
+  fi
+done
+printf 'PASS: no workflow names the removed agent images\n'
+
+rc=0
+found="$(git -C "${REPO_ROOT}" grep -nE "${AGENT_IMAGES}")" || rc=$?
+case "${rc}" in
+  0) fail "the repository must not name the removed agent images: ${found%%$'\n'*}" ;;
+  1) ;;
+  *) fail "git grep did not run in ${REPO_ROOT} (exit code ${rc})" ;;
+esac
+printf 'PASS: nothing in the repository names the removed agent images\n'

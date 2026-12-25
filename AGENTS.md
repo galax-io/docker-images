@@ -1,6 +1,6 @@
 # docker-images — Agent Guide
 
-Docker images for Galaxio Gatling load testing and for the SDLC's agent calls, published to Docker Hub under `galaxioteam/`.
+Docker images for Galaxio Gatling load testing, published to Docker Hub under `galaxioteam/`.
 
 ## Role
 
@@ -29,15 +29,15 @@ prepare-release → build-jdk [17, 21] → build-chains [sbt, maven, gradle] × 
 
 ## Test Model
 
-The test rules are the constitution's Principle VII; this is how each layer runs.
+The test rules are the constitution's Principle VII; this is what each layer covers.
 
-| Layer | What it covers | Run |
-|---|---|---|
-| script | hermetic bash suites with stubbed binaries: BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook | the tests of `.ai-sdlc/verification.yaml` |
-| image build | the last `RUN` of each Dockerfile proves its tools | the build workflows |
-| runtime smoke | a runtime image: UID 65532, build tool, entrypoint | `tests/test_runtime_smoke.sh <image>`; the build workflows |
-| integration | a pulled image of any role | `tests/test_integration.sh <image> [image-type]` |
-| simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed | `tests/run_gatling_simulation.sh <image> <tool>`; `build.yml`; `pull-request-build.yml` started by hand |
+| Layer | What it covers |
+|---|---|
+| script | hermetic bash suites with stubbed binaries: BuildKit helper, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook |
+| image build | the last `RUN` of each Dockerfile proves its tools; the build workflows run it |
+| runtime smoke | a runtime image: UID 65532, build tool, entrypoint; the build workflows run it |
+| integration | a pulled image of any role |
+| simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed; `build.yml` runs it, and `pull-request-build.yml` when started by hand |
 
 A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The file is the one place of the commands: they are not repeated here; those that need an image are in `README.md`, "How to test an image".
 

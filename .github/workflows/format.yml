@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   format:
-    name: shell formatting
+    name: shell and Python formatting
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

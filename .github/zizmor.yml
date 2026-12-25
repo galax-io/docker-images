@@ -1,0 +1,12 @@
+# Narrow zizmor exclusions for pre-existing findings.
+rules:
+  self-repository:
+    ignore:
+      # actionlint 1.7.12 requires './...' and rejects zizmor's '$/...' syntax.
+      - _build-images.yml
+      - build.yml
+      - pull-request-build.yml
+  superfluous-actions:
+    ignore:
+      # build.yml is a release/build workflow (not modified in this rollout).
+      - build.yml

@@ -68,10 +68,8 @@ LABEL org.opencontainers.image.source="https://github.com/galax-io/docker-images
 LABEL org.opencontainers.image.revision="${IMAGE_REVISION}"
 LABEL org.opencontainers.image.created="${IMAGE_CREATED}"
 
-USER root
-
-COPY --from=debug-tools --link /debug-root/usr/bin/ /usr/bin/
-COPY --from=debug-tools --link /debug-root/usr/lib/ /usr/lib/
+COPY --from=debug-tools --link --chown=65532:65532 /debug-root/usr/bin/ /usr/bin/
+COPY --from=debug-tools --link --chown=65532:65532 /debug-root/usr/lib/ /usr/lib/
 
 USER nonroot:nonroot
 

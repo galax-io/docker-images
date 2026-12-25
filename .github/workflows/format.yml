@@ -6,12 +6,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   format:
-    name: shell and Python formatting
+    name: shell formatting
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -19,18 +23,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.26'
-
       - name: Install shfmt (pinned)
-        run: go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.1
+        env:
+          SHFMT_VERSION: v3.14.1
+          # SHA-256 of shfmt_v<VERSION>_linux_amd64 — update when bumping SHFMT_VERSION.
+          SHFMT_CHECKSUM: 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/mvdan/sh/releases/download/${SHFMT_VERSION}/shfmt_${SHFMT_VERSION}_linux_amd64" -o /tmp/shfmt
+          echo "${SHFMT_CHECKSUM}  /tmp/shfmt" | sha256sum -c -
+          sudo install -m 0755 /tmp/shfmt /usr/local/bin/shfmt
+          rm -f /tmp/shfmt
 
       - name: Check shell formatting
         run: |
           git ls-files -z '*.sh' ':!.specify' ':!.claude/skills' ':!.agents/skills' |
-            xargs -0r "$(go env GOPATH)/bin/shfmt" -i 2 -ci -d
+            xargs -0r shfmt -i 2 -ci -d
 
   dockerfile-lint:
     name: Dockerfile lint
@@ -51,6 +59,7 @@ jobs:
           curl -fsSL "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64" -o /tmp/hadolint
           echo "${HADOLINT_CHECKSUM}  /tmp/hadolint" | sha256sum -c -
           sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
+          rm -f /tmp/hadolint
 
       - name: Check Dockerfiles
         run: hadolint --failure-threshold error ./*.Dockerfile

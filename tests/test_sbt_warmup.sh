@@ -292,7 +292,87 @@ run_spdx_header_case() {
   printf 'PASS: FR-008: sbt-warmup.sh carries the SPDX header under its shebang\n'
 }
 
+run_pinned_default_ref_case() {
+  tmpdir="$(mktemp -d)"
+  trap 'rm -rf "$tmpdir"' EXIT INT TERM
+
+  mockbin="${tmpdir}/mockbin"
+  workdir="${tmpdir}/work"
+  sbt_home="${tmpdir}/sbt-home"
+  log_file="${tmpdir}/commands.log"
+  values_snapshot="${tmpdir}/warmup-values.snapshot"
+  archive_root="${tmpdir}/archive-root"
+  archive_payload="${tmpdir}/templates.tar.gz"
+
+  mkdir -p "${mockbin}" "${workdir}" "${sbt_home}"
+  install_common_mocks "${mockbin}"
+
+  mkdir -p "${archive_root}/galaxio-pack/scala-sbt/files"
+  cat >"${archive_root}/galaxio-pack/galaxio-pack.yaml" <<'EOF'
+apiVersion: galaxio.io/v1
+kind: TemplatePack
+name: gatling
+version: 0.0.0
+templates:
+  - name: scala-sbt
+    version: 0.0.0
+    path: scala-sbt
+EOF
+  cat >"${archive_root}/galaxio-pack/scala-sbt/galaxio-template.yaml" <<'EOF'
+apiVersion: galaxio.io/v1
+kind: Template
+name: scala-sbt
+engine: go-template
+inputs: {}
+files:
+  - from: files
+    to: .
+EOF
+  printf 'warmup\n' >"${archive_root}/galaxio-pack/scala-sbt/files/README.md"
+  tar -C "${archive_root}" -czf "${archive_payload}" galaxio-pack
+
+  cat >"${mockbin}/curl" <<'EOF'
+#!/usr/bin/env sh
+set -eu
+printf 'curl|pwd=%s|%s\n' "$(pwd)" "$*" >> "${TEST_LOG_FILE}"
+output_file=""
+prev=""
+for arg in "$@"; do
+  if [ "${prev}" = "-o" ]; then
+    output_file="${arg}"
+  fi
+  prev="${arg}"
+done
+cp "${TEST_ARCHIVE_FILE}" "${output_file}"
+EOF
+  chmod +x "${mockbin}/curl"
+
+  (
+    cd "${workdir}"
+    PATH="${mockbin}:${PATH}" \
+      TEST_LOG_FILE="${log_file}" \
+      TEST_VALUES_SNAPSHOT="${values_snapshot}" \
+      TEST_ARCHIVE_FILE="${archive_payload}" \
+      SBT_HOME="${sbt_home}" \
+      COURSIER_CACHE="${sbt_home}/coursier-cache" \
+      GALAXIO_TEMPLATE_REGISTRY="" \
+      GALAXIO_TEMPLATES_REF="" \
+      GALAXIO_TEMPLATES_ARCHIVE_URL="" \
+      sh "${SCRIPT}" 1.13.2 3.13.5 1.31.0 4.18.1
+  )
+
+  assert_file_contains "${log_file}" "https://github.com/galax-io/templates-gatling/archive/refs/tags/v0.16.9.tar.gz"
+  if grep -F -- 'refs/heads/main' "${log_file}" >/dev/null 2>&1; then
+    fail "expected pinned tag URL instead of refs/heads/main"
+  fi
+
+  rm -rf "${tmpdir}"
+  trap - EXIT INT TERM
+  printf 'PASS: default templates ref is pinned to tag v0.16.9\n'
+}
+
 run_case "local bootstrap defaults" "" "gatling/scala-sbt" "https://example.invalid/templates-gatling.tar.gz" "local:./warmup-registry"
 run_case "custom registry and template" "local:/tmp/custom-registry" "custom/scala-sbt" "" "local:/tmp/custom-registry"
 run_preserve_existing_paths_case
+run_pinned_default_ref_case
 run_spdx_header_case

@@ -23,6 +23,8 @@ mockbin="${tmpdir}/mockbin"
 log_file="${tmpdir}/commands.log"
 args_file="${tmpdir}/build.args"
 mkdir -p "${mockbin}"
+# jq may be anywhere on PATH; the script under test gets only the system directories.
+ln -s "$(command -v jq)" "${mockbin}/jq"
 
 cat >"${mockbin}/buildctl" <<EOF
 #!/usr/bin/env bash

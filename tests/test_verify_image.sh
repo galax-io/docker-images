@@ -21,6 +21,8 @@ trap 'rm -rf "$tmpdir"' EXIT INT TERM
 
 mockbin="${tmpdir}/mockbin"
 mkdir -p "${mockbin}"
+# jq may be anywhere on PATH; the script under test gets only the system directories.
+ln -s "$(command -v jq)" "${mockbin}/jq"
 
 cat >"${mockbin}/docker" <<'EOF'
 #!/usr/bin/env bash

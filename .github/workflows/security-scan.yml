@@ -88,9 +88,11 @@ jobs:
             echo "found=false" >>"${GITHUB_OUTPUT}"
             exit 0
           fi
-          echo "found=true" >>"${GITHUB_OUTPUT}"
-          echo "image_ref=galaxioteam/${REPO}:${tag}" >>"${GITHUB_OUTPUT}"
-          echo "category=${category}" >>"${GITHUB_OUTPUT}"
+          {
+            echo "found=true"
+            echo "image_ref=galaxioteam/${REPO}:${tag}"
+            echo "category=${category}"
+          } >>"${GITHUB_OUTPUT}"
 
       - name: Scan published image
         if: ${{ steps.tag.outputs.found == 'true' }}

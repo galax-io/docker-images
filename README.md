@@ -362,16 +362,6 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
      -t galaxioteam/gatling-sbt-builder:21-local .
    ```
 
-### How to test an image
-
-These scripts require Docker and a local or published image:
-
-```bash
-tests/test_runtime_smoke.sh <image> [expected-java-major]          # runtime image: UID 65532, build tool, entrypoint, cache ownership
-tests/test_integration.sh <image> [image-type]                     # pulled image (jdk, <tool>-builder, or <tool>-runtime)
-tests/run_gatling_simulation.sh <runtime image> <sbt|maven|gradle> # offline (--network=none) BasicSimulation from tests/fixtures/<tool>
-```
-
 ---
 
 ## Security, verification, and supply chain

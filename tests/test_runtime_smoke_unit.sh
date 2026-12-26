@@ -31,9 +31,20 @@ case "${1:-}" in
     cmd="${1:-}"
     case "${cmd}" in
       "id -u") echo "65532" ;;
-      "sbt --version") echo "sbt 1.13.2" ;;
+      "sbt --version") [[ "${MOCK_TOOL:-sbt}" == "sbt" ]] && echo "sbt 1.13.2" || exit 1 ;;
+      "mvn --version") [[ "${MOCK_TOOL:-sbt}" == "maven" ]] && echo "Apache Maven 3.9.16" || exit 1 ;;
+      "gradle --version") [[ "${MOCK_TOOL:-sbt}" == "gradle" ]] && echo "Gradle 8.14.9" || exit 1 ;;
       "exit 0") exit 0 ;;
       "java --version") printf 'openjdk %s 2026-10-20\nOpenJDK Runtime Environment\n' "${MOCK_JAVA_VER:-21.0.9}" ;;
+      "stat -c '%u:%g' /home/nonroot/.sbt /home/nonroot/.cache")
+        printf '%s\n%s\n' "${MOCK_CACHE_OWNER:-65532:65532}" "${MOCK_CACHE_OWNER:-65532:65532}"
+        ;;
+      "stat -c '%u:%g' /home/nonroot/.m2")
+        printf '%s\n' "${MOCK_CACHE_OWNER:-65532:65532}"
+        ;;
+      "stat -c '%u:%g' /home/nonroot/.gradle")
+        printf '%s\n' "${MOCK_CACHE_OWNER:-65532:65532}"
+        ;;
       *) exit 1 ;;
     esac
     ;;
@@ -56,3 +67,13 @@ printf 'PASS: mismatched JAVA_VERSION fails\n'
 PATH="${mockbin}:/usr/bin:/bin" MOCK_JAVA_VER="17.0.15" bash "${SCRIPT}" "example/runtime:local" >/dev/null ||
   fail "expected omitting expected Java version to stay backward compatible"
 printf 'PASS: omitting expected Java version stays backward compatible\n'
+
+# Wrong cache directory ownership fails for sbt, maven, and gradle.
+for tool in sbt maven gradle; do
+  if PATH="${mockbin}:/usr/bin:/bin" MOCK_TOOL="${tool}" MOCK_CACHE_OWNER="0:0" bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+    fail "${tool}: expected non-65532 cache directory ownership to fail"
+  fi
+  PATH="${mockbin}:/usr/bin:/bin" MOCK_TOOL="${tool}" bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null ||
+    fail "${tool}: expected matching 65532:65532 cache directory ownership to pass"
+done
+printf 'PASS: cache directory ownership verified for sbt, maven, and gradle\n'

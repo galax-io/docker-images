@@ -140,6 +140,8 @@ docker run --rm \
   'cd /project && sbt "Gatling / testOnly computerdatabase.BasicSimulation"'
 ```
 
+The image does not carry `kafka-streams`. A Kafka project created from `templates-gatling` before `0.16.10` declares it without using it: to run such a project without network access, delete the `"org.apache.kafka" % "kafka-streams"` line from its `project/Dependencies.scala`. With network access sbt downloads it.
+
 #### Run a Maven project
 
 ```bash

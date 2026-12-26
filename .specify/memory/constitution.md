@@ -25,7 +25,9 @@ installed (the JDK, `galaxio`, the build tool, the warmed caches).
 
 - The final stage of every image MUST end with `USER nonroot:nonroot`, where `nonroot` is UID/GID
   `65532`, created once in `java.Dockerfile`.
-- `COPY --link` MUST use the numeric `--chown=65532:65532`; a named user with `--link` MUST NOT be used.
+- Every `COPY --link` with `--chown` MUST use the numeric `--chown=65532:65532` (user-owned files
+  and warmed caches); a named user with `--link` MUST NOT be used (system binaries stay root-owned
+  without `--chown`).
 - A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage.
 
 Rationale: `tests/test_runtime_smoke.sh` and `tests/test_integration.sh` assert UID `65532`; the README

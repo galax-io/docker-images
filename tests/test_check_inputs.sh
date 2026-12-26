@@ -102,9 +102,24 @@ make_clean_repo "${d}"
 sed 's|--chown=65532:65532|--chown=nonroot:nonroot|' \
   "${d}/gatling-builder.Dockerfile" >"${d}/tmp"
 mv "${d}/tmp" "${d}/gatling-builder.Dockerfile"
-assert_fails_with "${d}" "non-numeric --chown=nonroot:nonroot" "rejects non-numeric COPY --link --chown"
+assert_fails_with "${d}" "--chown=nonroot:nonroot" "rejects non-numeric COPY --link --chown"
 
-# 11. SPDX header check.
+# 11. Rejects 0:0 --chown with COPY --link.
+d="${tmpdir}/root-chown"
+make_clean_repo "${d}"
+sed 's|--chown=65532:65532|--chown=0:0|' \
+  "${d}/gatling-builder.Dockerfile" >"${d}/tmp"
+mv "${d}/tmp" "${d}/gatling-builder.Dockerfile"
+assert_fails_with "${d}" "--chown=0:0" "rejects 0:0 COPY --link --chown"
+
+# 12. Rejects missing explicit BUILDER_TOOL in _build-images.yml.
+d="${tmpdir}/missing-builder-tool"
+make_clean_repo "${d}"
+grep -v 'echo "BUILDER_TOOL=' "${d}/.github/workflows/_build-images.yml" >"${d}/tmp"
+mv "${d}/tmp" "${d}/.github/workflows/_build-images.yml"
+assert_fails_with "${d}" "BUILDER_TOOL" "rejects missing explicit BUILDER_TOOL"
+
+# 13. SPDX header check.
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "shebang must be on line 1"
 [[ "$(sed -n 2p "${SCRIPT}")" == '# SPDX-License-Identifier: Apache-2.0' ]] || fail "SPDX header must be on line 2"
 [[ -x "${SCRIPT}" ]] || fail "check-inputs.sh must be executable"

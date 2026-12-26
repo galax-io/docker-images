@@ -46,6 +46,8 @@ init_repo() {
     echo "dockerignore" >.dockerignore
     echo "java" >java.Dockerfile
     cat >gatling-builder.Dockerfile <<'EOF'
+# syntax=docker/dockerfile:1
+# header comment
 ARG JAVA_VERSION=21
 ARG MAVEN_VERSION=3.9.16
 ARG GRADLE_VERSION=8.14.9
@@ -205,6 +207,50 @@ for tool in sbt maven gradle; do
   assert_scope "${out}" "${tool} warmup script" false "[\"${tool}\"]" true
 done
 printf 'PASS: per-tool warmup scripts trigger only their tool\n'
+
+# 4d. Global tool-specific ARGs trigger only their tool.
+for pair in \
+  'MAVEN_VERSION=3.9.16|MAVEN_VERSION=3.9.17|maven' \
+  'GRADLE_VERSION=8.14.9|GRADLE_VERSION=8.14.10|gradle' \
+  'SBT_VERSION=1.13.2|SBT_VERSION=1.13.3|sbt'; do
+  IFS='|' read -r old new expected <<<"${pair}"
+  base="${head}"
+  replace_line "${repo}" "global ${expected} arg" gatling-builder.Dockerfile "${old}" "${new}"
+  head="$(head_sha "${repo}")"
+  run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
+  assert_scope "${out}" "global ${expected} arg" false "[\"${expected}\"]" true
+done
+printf 'PASS: global per-tool ARGs in gatling-builder.Dockerfile trigger only their tool\n'
+
+# 4e. Plain header comment change triggers nothing; parser directive change triggers all tools.
+base="${head}"
+replace_line "${repo}" "comment only" gatling-builder.Dockerfile "# header comment" "# updated header comment"
+head="$(head_sha "${repo}")"
+run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
+assert_scope "${out}" "comment only" false '[]' false
+
+base="${head}"
+replace_line "${repo}" "syntax directive" gatling-builder.Dockerfile "# syntax=docker/dockerfile:1" "# syntax=docker/dockerfile:1.10"
+head="$(head_sha "${repo}")"
+run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
+assert_scope "${out}" "syntax directive" false '["sbt","maven","gradle"]' true
+printf 'PASS: comment-only skips builds and parser directive triggers all tools\n'
+
+# 4f. Missing gatling-builder.Dockerfile in base revision fails open to all tools.
+newfile_repo="${tmpdir}/newbuilder"
+init_repo "${newfile_repo}"
+(
+  cd "${newfile_repo}"
+  GIT_CONFIG_GLOBAL=/dev/null git rm -q gatling-builder.Dockerfile
+  GIT_CONFIG_GLOBAL=/dev/null git commit -q -m "without builder"
+  GIT_CONFIG_GLOBAL=/dev/null git tag v0.1.0
+)
+base="$(head_sha "${newfile_repo}")"
+commit_change "${newfile_repo}" "add builder" gatling-builder.Dockerfile "FROM tool-\${BUILDER_TOOL}"
+head="$(head_sha "${newfile_repo}")"
+run_detect "${newfile_repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
+assert_scope "${out}" "missing base builder fail-open" false '["sbt","maven","gradle"]' true
+printf 'PASS: missing gatling-builder.Dockerfile in base fails open to all tools\n'
 
 # 5. java.Dockerfile -> jdk + all 3 gatling tools.
 base="${head}"

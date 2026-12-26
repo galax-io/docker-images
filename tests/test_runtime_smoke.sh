@@ -85,7 +85,7 @@ case "${TOOL}" in
   *) cache_dirs="" ;;
 esac
 if [[ -n "${cache_dirs}" ]]; then
-  owners="$(docker run --rm "$IMAGE" "stat -c '%u:%g' ${cache_dirs}" 2>&1 || true)"
+  owners="$(docker run --rm "$IMAGE" "stat -c '%u:%g' ${cache_dirs}" || true)"
   bad_owner="$(printf '%s\n' "${owners}" | grep -vx '65532:65532' || true)"
   if [[ -n "${owners}" && -z "${bad_owner}" ]]; then
     pass "cache directories owned by 65532:65532 (${cache_dirs})"

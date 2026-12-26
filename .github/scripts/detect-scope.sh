@@ -141,7 +141,9 @@ classify_builder_lines() {
         next
       }
       if (stage == "global") {
-        if ($0 ~ /^ARG[[:space:]]+MAVEN_/) {
+        if ($0 ~ /^#[[:space:]]*(syntax|escape|check)[[:space:]]*=/) {
+          print "all"
+        } else if ($0 ~ /^ARG[[:space:]]+MAVEN_/) {
           print "maven"
         } else if ($0 ~ /^ARG[[:space:]]+GRADLE_/) {
           print "gradle"

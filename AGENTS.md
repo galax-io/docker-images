@@ -41,8 +41,6 @@ The test rules are the constitution's Principle VII; this is what each layer cov
 | integration | a pulled image of any role |
 | simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed; `.github/workflows/_build-images.yml` runs it |
 
-A change is done when the build and the tests of `.ai-sdlc/verification.yaml` pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The file is the one place of the commands: they are not repeated here; those that need an image are in `README.md`, "How to test an image".
-
 ## Boundaries
 
 **Always:** preserve backward compat for published public APIs and any downstream consumers. `*.Dockerfile` = dependency truth, `.github/workflows/` = CI/release truth.

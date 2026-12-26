@@ -10,6 +10,7 @@ set -euo pipefail
 #   4. resources/sbt-warmup.sh default_templates_ref() does not fall back to `main` (uses a v* tag)
 #   5. .github/versions.env matches Dockerfile ARG defaults
 #   6. .github/workflows/_build-images.yml explicitly passes GALAXIO_CLI_VERSION and GALAXIO_CLI_CHECKSUM
+#   7. tests/fixtures/* toolchain and Gatling versions match .github/versions.env
 #
 # Usage: check-inputs.sh [REPO_ROOT]
 
@@ -172,11 +173,43 @@ check_explicit_build_args() {
   fi
 }
 
+check_fixture_version_sync() {
+  local env_file="${REPO_ROOT}/.github/versions.env"
+  [[ -f "${env_file}" ]] || {
+    err "missing .github/versions.env"
+    return
+  }
+
+  local sbt_ver scala_ver gatling_ver gatling_sbt_ver
+  sbt_ver="$(get_env_val "SBT_VERSION")"
+  scala_ver="$(get_env_val "SCALA_VERSION")"
+  gatling_ver="$(get_env_val "GATLING_VERSION")"
+  gatling_sbt_ver="$(get_env_val "GATLING_SBT_VERSION")"
+
+  local check file needle label
+  for check in \
+    "tests/fixtures/sbt/project/build.properties|sbt.version=${sbt_ver}|SBT_VERSION=${sbt_ver}" \
+    "tests/fixtures/sbt/build.sbt|scalaVersion := \"${scala_ver}\"|SCALA_VERSION=${scala_ver}" \
+    "tests/fixtures/sbt/build.sbt|\"gatling-charts-highcharts\" % \"${gatling_ver}\"|GATLING_VERSION=${gatling_ver}" \
+    "tests/fixtures/sbt/build.sbt|\"gatling-test-framework\" % \"${gatling_ver}\"|GATLING_VERSION=${gatling_ver}" \
+    "tests/fixtures/sbt/project/plugins.sbt|\"gatling-sbt\" % \"${gatling_sbt_ver}\"|GATLING_SBT_VERSION=${gatling_sbt_ver}" \
+    "tests/fixtures/maven/pom.xml|<gatling.version>${gatling_ver}</gatling.version>|GATLING_VERSION=${gatling_ver}" \
+    "tests/fixtures/gradle/build.gradle|gatling-charts-highcharts:${gatling_ver}|GATLING_VERSION=${gatling_ver}"; do
+    IFS='|' read -r file needle label <<<"${check}"
+    if [[ ! -f "${REPO_ROOT}/${file}" ]]; then
+      err "missing ${file}"
+    elif ! grep -qF -- "${needle}" "${REPO_ROOT}/${file}"; then
+      err "${file}: expected '${needle}' matching .github/versions.env (${label})"
+    fi
+  done
+}
+
 check_dockerfiles
 check_action_pins
 check_warmup_ref
 check_version_sync
 check_explicit_build_args
+check_fixture_version_sync
 
 if [[ "${errors}" -gt 0 ]]; then
   printf 'check-inputs: %d error(s) found\n' "${errors}" >&2

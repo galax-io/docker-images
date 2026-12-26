@@ -146,6 +146,7 @@ EOF
       SBT_HOME="${sbt_home}" \
       COURSIER_CACHE="${sbt_home}/coursier-cache" \
       GALAXIO_WARMUP_DIR="warmup-project" \
+      GALAXIO_MINIMAL_WARMUP_DIR="warmup-minimal" \
       GALAXIO_WARMUP_VALUES_FILE="warmup-values.yaml" \
       GALAXIO_TEMPLATE_REGISTRY="${registry}" \
       GALAXIO_TEMPLATE_NAME="${template_name}" \
@@ -174,8 +175,10 @@ EOF
   assert_file_contains "${log_file}" "galaxio|pwd=${workdir}|template configure --registry ${expected_registry}"
   assert_file_contains "${log_file}" "galaxio|pwd=${workdir}|template init ${template_name} --destination ./warmup-project --values ./warmup-values.yaml"
   assert_file_contains "${log_file}" "sbt|pwd=${workdir}/warmup-project|update compile Gatling / compile"
+  assert_file_contains "${log_file}" "sbt|pwd=${workdir}/warmup-minimal|update Gatling / compile"
 
   assert_not_exists "${workdir}/warmup-project"
+  assert_not_exists "${workdir}/warmup-minimal"
   assert_not_exists "${workdir}/warmup-values.yaml"
   assert_not_exists "${workdir}/warmup-registry"
   assert_not_exists "${workdir}/warmup-templates"
@@ -262,6 +265,7 @@ EOF
       SBT_HOME="${sbt_home}" \
       COURSIER_CACHE="${sbt_home}/coursier-cache" \
       GALAXIO_WARMUP_DIR="warmup-project" \
+      GALAXIO_MINIMAL_WARMUP_DIR="warmup-minimal" \
       GALAXIO_WARMUP_VALUES_FILE="warmup-values.yaml" \
       GALAXIO_TEMPLATE_NAME="custom/scala-sbt" \
       GALAXIO_TEMPLATES_ARCHIVE_URL="https://example.invalid/templates-gatling.tar.gz" \

@@ -13,6 +13,7 @@ COURSIER_CACHE="${COURSIER_CACHE:-${SBT_HOME}/.cache/coursier/v1}"
 GALAXIO_TEMPLATE_REGISTRY="${GALAXIO_TEMPLATE_REGISTRY:-}"
 GALAXIO_TEMPLATE_NAME="${GALAXIO_TEMPLATE_NAME:-gatling/scala-sbt}"
 GALAXIO_WARMUP_DIR="${GALAXIO_WARMUP_DIR:-warmup}"
+GALAXIO_MINIMAL_WARMUP_DIR="${GALAXIO_MINIMAL_WARMUP_DIR:-warmup-minimal}"
 GALAXIO_WARMUP_VALUES_FILE="${GALAXIO_WARMUP_VALUES_FILE:-warmup-values.yaml}"
 GALAXIO_TEMPLATE_REGISTRY_DIR="${GALAXIO_TEMPLATE_REGISTRY_DIR:-galaxio-template-registry}"
 GALAXIO_TEMPLATES_DIR="${GALAXIO_TEMPLATES_DIR:-templates-gatling-source}"
@@ -64,6 +65,7 @@ cleanup() {
 }
 
 remember_cleanup_target "${GALAXIO_WARMUP_DIR}"
+remember_cleanup_target "${GALAXIO_MINIMAL_WARMUP_DIR}"
 remember_cleanup_target "${GALAXIO_WARMUP_VALUES_FILE}"
 remember_cleanup_target "${GALAXIO_TEMPLATE_REGISTRY_DIR}"
 remember_cleanup_target "${GALAXIO_TEMPLATES_DIR}"
@@ -167,6 +169,26 @@ galaxio template init "${GALAXIO_TEMPLATE_NAME}" \
 
 cd "./${GALAXIO_WARMUP_DIR}"
 sbt update compile "Gatling / compile"
+cd ..
+
+mkdir -p "./${GALAXIO_MINIMAL_WARMUP_DIR}/project"
+cat >"./${GALAXIO_MINIMAL_WARMUP_DIR}/project/build.properties" <<EOF
+sbt.version=${sbtVersion}
+EOF
+cat >"./${GALAXIO_MINIMAL_WARMUP_DIR}/project/plugins.sbt" <<EOF
+addSbtPlugin("io.gatling" % "gatling-sbt" % "${gatlingSbt}")
+EOF
+cat >"./${GALAXIO_MINIMAL_WARMUP_DIR}/build.sbt" <<EOF
+enablePlugins(GatlingPlugin)
+
+scalaVersion := "${SCALA_VERSION:-2.13.18}"
+
+libraryDependencies += "io.gatling.highcharts" % "gatling-charts-highcharts" % "${gatlingVersion}" % "test"
+libraryDependencies += "io.gatling" % "gatling-test-framework" % "${gatlingVersion}" % "test"
+EOF
+
+cd "./${GALAXIO_MINIMAL_WARMUP_DIR}"
+sbt update "Gatling / compile"
 cd ..
 
 find "${SBT_HOME}/" -name "*.lock" -type f -delete

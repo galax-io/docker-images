@@ -183,9 +183,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 USER nonroot:nonroot
 COPY --from=warmup-sbt --link /usr/share/sbt/ /usr/share/sbt/
 COPY --from=warmup-sbt --link /usr/share/scala/ /usr/share/scala/
-COPY --from=warmup-sbt --link /usr/local/bin/sbt /usr/local/bin/sbt
-COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.sbt/ /home/nonroot/.sbt/
-COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.cache/ /home/nonroot/.cache/
+COPY --from=warmup-sbt --link /usr/local/bin/sbt /usr/local/libexec/sbt
+COPY --link --chmod=0755 resources/sbt-wrapper.sh /usr/local/bin/sbt
+COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.sbt/ /opt/sbt-cache/.sbt/
+COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.cache/ /opt/sbt-cache/.cache/
 ENV SBT_HOME=/home/nonroot/.sbt \
     COURSIER_CACHE=/home/nonroot/.cache/coursier/v1 \
     SCALA_HOME=/usr/share/scala \
@@ -205,6 +206,12 @@ ENV SBT_HOME=/home/nonroot/.sbt \
                        -XX:+UseG1GC" \
     PATH=/opt/java/openjdk/bin:/usr/local/bin:/usr/share/scala/bin:/usr/bin:/bin
 RUN --mount=type=bind,source=resources/sbt-rt-stub.sh,target=/tmp/sbt-rt-stub.sh \
+    export HOME=/tmp && \
+    rm -rf /home/nonroot/.sbt /home/nonroot/.cache && \
+    ln -s /opt/sbt-cache/.sbt /home/nonroot/.sbt && \
+    ln -s /opt/sbt-cache/.cache /home/nonroot/.cache && \
+    export HOME=/home/nonroot && \
+    chmod 1777 /home/nonroot && \
     /tmp/sbt-rt-stub.sh /usr/share/sbt/bin/sbt-launch.jar && \
     sbt --version && scala --version && galaxio version && git --version
 

@@ -26,7 +26,12 @@ case "${1:-}" in
   pull) exit 0 ;;
   run)
     shift
-    [[ "${1:-}" == "--rm" ]] && shift
+    while [[ "${1:-}" == --* ]]; do
+      case "$1" in
+        --tmpfs | --env) shift 2 ;;
+        *) shift ;;
+      esac
+    done
     shift # image
     cmd="${1:-}"
     case "${cmd}" in
@@ -35,14 +40,16 @@ case "${1:-}" in
       "mvn --version") [[ "${MOCK_TOOL:-sbt}" == "maven" ]] && echo "Apache Maven 3.9.16" || exit 1 ;;
       "gradle --version") [[ "${MOCK_TOOL:-sbt}" == "gradle" ]] && echo "Gradle 8.14.9" || exit 1 ;;
       "exit 0") exit 0 ;;
+      "stat -c '%a' /home/nonroot") echo "${MOCK_HOME_MODE:-1777}" ;;
+      "sbt --version && test -f /tmp/.sbt/.seeded") exit "${MOCK_SEED_STATUS:-0}" ;;
       "java --version") printf 'openjdk %s 2026-10-20\nOpenJDK Runtime Environment\n' "${MOCK_JAVA_VER:-21.0.9}" ;;
-      "stat -c '%u:%g' /home/nonroot/.sbt /home/nonroot/.cache")
+      "stat -L -c '%u:%g' /home/nonroot/.sbt /home/nonroot/.cache")
         printf '%s\n%s\n' "${MOCK_CACHE_OWNER:-65532:65532}" "${MOCK_CACHE_OWNER:-65532:65532}"
         ;;
-      "stat -c '%u:%g' /home/nonroot/.m2")
+      "stat -L -c '%u:%g' /home/nonroot/.m2")
         printf '%s\n' "${MOCK_CACHE_OWNER:-65532:65532}"
         ;;
-      "stat -c '%u:%g' /home/nonroot/.gradle")
+      "stat -L -c '%u:%g' /home/nonroot/.gradle")
         printf '%s\n' "${MOCK_CACHE_OWNER:-65532:65532}"
         ;;
       *) exit 1 ;;
@@ -77,3 +84,13 @@ for tool in sbt maven gradle; do
     fail "${tool}: expected matching 65532:65532 cache directory ownership to pass"
 done
 printf 'PASS: cache directory ownership verified for sbt, maven, and gradle\n'
+
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_SEED_STATUS=1 bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected an sbt image that does not copy its read-only cache to fail"
+fi
+printf 'PASS: an sbt image must copy its read-only cache into HOME\n'
+
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_HOME_MODE=755 bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected an sbt image whose home is closed to other users to fail"
+fi
+printf 'PASS: an sbt image must keep its home open to any user\n'

@@ -14,7 +14,7 @@ Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; Git
 
 ## Structure
 
-`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `resources/` -> files the builds copy in (`sbt`/`maven`/`gradle` warmup scripts); `.github/versions.env` -> shared CI versions and cache ref; `.github/image-budgets.env` -> per-role size, layer, and cache-hit budgets; `.trivyignore.yaml` -> expiring Trivy ignore policy; `.github/actions/` -> composite actions (BuildKit setup, Trivy scan, cosign/SBOM/provenance); `.github/scripts/` -> BuildKit helper, image verification, scope detector, inputs check, and SPDX check; `.github/workflows/` -> builds, reusable `_build-images.yml`, release, scheduled security rescan, and checks; `scripts/` -> checks of the rules files and of the Spec Kit kit, and the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
+`java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `resources/` -> files the builds copy in (`sbt`/`maven`/`gradle` warmup scripts, the `sbt` wrapper); `.github/versions.env` -> shared CI versions and cache ref; `.github/image-budgets.env` -> per-role size, layer, and cache-hit budgets; `.trivyignore.yaml` -> expiring Trivy ignore policy; `.github/actions/` -> composite actions (BuildKit setup, Trivy scan, cosign/SBOM/provenance); `.github/scripts/` -> BuildKit helper, image verification, scope detector, inputs check, and SPDX check; `.github/workflows/` -> builds, reusable `_build-images.yml`, release, scheduled security rescan, and checks; `scripts/` -> checks of the rules files and of the Spec Kit kit, and the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
 
 ## Architecture
 
@@ -35,7 +35,7 @@ The test rules are the constitution's Principle VII; this is what each layer cov
 
 | Layer | What it covers |
 |---|---|
-| script | hermetic bash suites with stubbed binaries: BuildKit helper, image verification, scope detector, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook |
+| script | hermetic bash suites with stubbed binaries: BuildKit helper, image verification, scope detector, sbt warmup, sbt wrapper, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook |
 | image build | the last `RUN` of each Dockerfile proves its tools; the build workflows run it |
 | runtime smoke | a runtime image: UID 65532, build tool, entrypoint; the build workflows run it |
 | integration | a pulled image of any role |

@@ -34,6 +34,9 @@ case "${1:-}" in
       "sbt --version") echo "sbt 1.13.2" ;;
       "exit 0") exit 0 ;;
       "java --version") printf 'openjdk %s 2026-10-20\nOpenJDK Runtime Environment\n' "${MOCK_JAVA_VER:-21.0.9}" ;;
+      "stat -c '%u:%g' /home/nonroot/.sbt /home/nonroot/.cache")
+        printf '%s\n%s\n' "${MOCK_CACHE_OWNER:-65532:65532}" "${MOCK_CACHE_OWNER:-65532:65532}"
+        ;;
       *) exit 1 ;;
     esac
     ;;
@@ -56,3 +59,9 @@ printf 'PASS: mismatched JAVA_VERSION fails\n'
 PATH="${mockbin}:/usr/bin:/bin" MOCK_JAVA_VER="17.0.15" bash "${SCRIPT}" "example/runtime:local" >/dev/null ||
   fail "expected omitting expected Java version to stay backward compatible"
 printf 'PASS: omitting expected Java version stays backward compatible\n'
+
+# Wrong cache directory ownership fails.
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_CACHE_OWNER="0:0" bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected non-65532 cache directory ownership to fail"
+fi
+printf 'PASS: wrong cache directory ownership fails\n'

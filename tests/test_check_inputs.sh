@@ -96,7 +96,15 @@ sed 's|<gatling.version>.*</gatling.version>|<gatling.version>0.0.0</gatling.ver
 mv "${d}/tmp" "${d}/tests/fixtures/maven/pom.xml"
 assert_fails_with "${d}" "tests/fixtures/maven/pom.xml" "rejects fixture maven gatling.version drift"
 
-# 10. SPDX header check.
+# 10. Rejects non-numeric --chown with COPY --link.
+d="${tmpdir}/non-numeric-chown"
+make_clean_repo "${d}"
+sed 's|--chown=65532:65532|--chown=nonroot:nonroot|' \
+  "${d}/gatling-sbt-builder.Dockerfile" >"${d}/tmp"
+mv "${d}/tmp" "${d}/gatling-sbt-builder.Dockerfile"
+assert_fails_with "${d}" "non-numeric --chown=nonroot:nonroot" "rejects non-numeric COPY --link --chown"
+
+# 11. SPDX header check.
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "shebang must be on line 1"
 [[ "$(sed -n 2p "${SCRIPT}")" == '# SPDX-License-Identifier: Apache-2.0' ]] || fail "SPDX header must be on line 2"
 [[ -x "${SCRIPT}" ]] || fail "check-inputs.sh must be executable"

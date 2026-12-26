@@ -11,6 +11,7 @@ set -euo pipefail
 #   5. .github/versions.env matches Dockerfile ARG defaults
 #   6. .github/workflows/_build-images.yml explicitly passes GALAXIO_CLI_VERSION and GALAXIO_CLI_CHECKSUM
 #   7. tests/fixtures/* toolchain and Gatling versions match .github/versions.env
+#   8. COPY --link instructions with --chown use numeric UID:GID only
 #
 # Usage: check-inputs.sh [REPO_ROOT]
 
@@ -58,6 +59,12 @@ check_dockerfiles() {
     stages=" "
     while IFS= read -r line; do
       case "${line}" in
+        COPY\ *--link*--chown=* | COPY\ *--chown=*--link*)
+          chown_val="$(sed -E 's/.*--chown=([^[:space:]]+).*/\1/' <<<"${line}")"
+          if ! [[ "${chown_val}" =~ ^[0-9]+:[0-9]+$ ]]; then
+            err "${base_name}: COPY --link uses non-numeric --chown=${chown_val} (numeric UID:GID required)"
+          fi
+          ;;
         ARG\ BASE=* | ARG\ JDK=*)
           arg_val="${line#*=}"
           if ! [[ "${arg_val}" =~ ${sha_re} ]]; then

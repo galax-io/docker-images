@@ -21,8 +21,8 @@ ARG GALAXIO_CLI_VERSION=0.22.0
 ARG GALAXIO_CLI_CHECKSUM=c0f3a1c2c21030406bef16a14933e1b176020f440a2b964b1332e0e79b268d92
 
 # Maven warmup stage
-FROM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS warmup-maven-17
-FROM maven:3.9.16-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS warmup-maven-21
+FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS warmup-maven-17
+FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS warmup-maven-21
 FROM warmup-maven-${JAVA_VERSION} AS warmup-maven
 
 ARG GATLING_VERSION
@@ -37,8 +37,8 @@ COPY --chmod=0755 resources/maven-warmup.sh /root/maven-warmup.sh
 RUN /root/maven-warmup.sh "${GATLING_VERSION}" && rm -f /root/maven-warmup.sh
 
 # Gradle warmup stage
-FROM gradle:8.14.9-jdk17@sha256:0da1c6e88b4ecd8bb23aeb8969dff86067e20370e7a8c6cf8dcd1d005d077401 AS warmup-gradle-17
-FROM gradle:8.14.9-jdk21@sha256:443da3d1fae2b4da2f4ca1e2de1d232bed1efa8180a4d6788a32ce966d38f4b9 AS warmup-gradle-21
+FROM gradle:9.9.4-jdk17@sha256:b1519855caf683f916cbcc89eabf01fd83ee711ab8a7dcbfd0104ffb605f9436 AS warmup-gradle-17
+FROM gradle:9.9.4-jdk21@sha256:19299915aea1616dbc8d366516f60ca5f7c0d6f150b36146c9ba00bb801e2ed2 AS warmup-gradle-21
 FROM warmup-gradle-${JAVA_VERSION} AS warmup-gradle
 
 ARG GATLING_VERSION
@@ -57,7 +57,7 @@ COPY --chmod=0755 resources/gradle-warmup.sh /home/gradle/gradle-warmup.sh
 RUN /home/gradle/gradle-warmup.sh "${GATLING_VERSION}" && rm -f /home/gradle/gradle-warmup.sh
 
 # sbt warmup stage
-FROM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_1.13.2_2.13.18@sha256:cba0b9a677b76c3005cfc88365b017ddd48284ac7ea1962e2770f03d94cbf46c AS warmup-sbt
+FROM sbtscala/scala-sbt:eclipse-temurin-27.0.1.0_2.x@sha256:5b7f91ad2c7b85ce381a0a47b6f72a8d2b62a743d3e3d50869348cfea4394607 AS warmup-sbt
 
 ARG SBT_VERSION
 ARG SCALA_VERSION

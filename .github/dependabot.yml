@@ -1,3 +1,6 @@
+# Docker: Debian gets its own pull request; the JDK and build tool images get new digests of their current tags only.
+# Their tags are bumped by hand together with .github/versions.env (constitution, Principle III): one image serves
+# both Java 17 and 21, and Dependabot moves both to a single newer Java.
 version: 2
 updates:
   - package-ecosystem: docker
@@ -8,9 +11,23 @@ updates:
       time: "02:00"
       timezone: Etc/UTC
     groups:
-      docker-images:
+      debian:
+        patterns:
+          - "debian"
+      toolchain-images:
         patterns:
           - "*"
+        exclude-patterns:
+          - "debian"
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        versions: [">= 18"]
+      - dependency-name: "maven"
+        versions: [">= 1"]
+      - dependency-name: "gradle"
+        versions: [">= 1"]
+      - dependency-name: "sbtscala/scala-sbt"
+        versions: [">= 1"]
     commit-message:
       prefix: "chore(deps)"
 

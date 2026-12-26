@@ -270,7 +270,7 @@ eval_diff() {
       gatling-builder.Dockerfile)
         apply_builder_dockerfile_diff "${base}" "${head}"
         ;;
-      resources/sbt-warmup.sh | tests/fixtures/sbt/*)
+      resources/sbt-warmup.sh | resources/sbt-rt-stub.sh | tests/fixtures/sbt/*)
         sbt="true"
         ;;
       resources/maven-warmup.sh | tests/fixtures/maven/*)

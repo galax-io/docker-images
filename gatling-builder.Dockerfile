@@ -92,7 +92,9 @@ RUN curl -fsSL \
     echo "${SCALA_CHECKSUM}  /tmp/scala.tgz" | sha256sum -c - && \
     tar -xz -C /usr/share -f /tmp/scala.tgz && \
     mv "/usr/share/scala-${SCALA_VERSION}" /usr/share/scala && \
-    rm -f /tmp/scala.tgz
+    rm -f /tmp/scala.tgz && \
+    test -x /usr/share/sbt/bin/sbtn-x86_64-pc-linux && \
+    find /usr/share/sbt/bin -name "sbtn-*" ! -name "sbtn-x86_64-pc-linux" -type f -delete
 
 USER sbtuser
 WORKDIR /home/sbtuser
@@ -105,6 +107,7 @@ RUN /home/sbtuser/sbt-warmup.sh \
       "${GATLING_SBT_VERSION}" && \
     find /home/sbtuser/.sbt/ -name "*.lock" -type f -delete && \
     find /home/sbtuser/.cache/ -name "*.lock" -type f -delete && \
+    rm -rf /home/sbtuser/.cache/sbt/rt && \
     rm -f /home/sbtuser/sbt-warmup.sh
 
 # Shared builder base stage
@@ -177,6 +180,8 @@ ENV SBT_HOME=/home/nonroot/.sbt \
                        -XX:MaxRAMPercentage=80.0 \
                        -XX:+UseG1GC" \
     PATH=/opt/java/openjdk/bin:/usr/local/bin:/usr/share/scala/bin:/usr/bin:/bin
-RUN sbt --version && scala --version && galaxio version
+RUN --mount=type=bind,source=resources/sbt-rt-stub.sh,target=/tmp/sbt-rt-stub.sh \
+    /tmp/sbt-rt-stub.sh /usr/share/sbt/bin/sbt-launch.jar && \
+    sbt --version && scala --version && galaxio version
 
 FROM tool-${BUILDER_TOOL}

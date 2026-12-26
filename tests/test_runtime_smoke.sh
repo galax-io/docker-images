@@ -85,12 +85,31 @@ case "${TOOL}" in
   *) cache_dirs="" ;;
 esac
 if [[ -n "${cache_dirs}" ]]; then
-  owners="$(docker run --rm "$IMAGE" "stat -c '%u:%g' ${cache_dirs}" || true)"
+  owners="$(docker run --rm "$IMAGE" "stat -L -c '%u:%g' ${cache_dirs}" || true)"
   bad_owner="$(printf '%s\n' "${owners}" | grep -vx '65532:65532' || true)"
   if [[ -n "${owners}" && -z "${bad_owner}" ]]; then
     pass "cache directories owned by 65532:65532 (${cache_dirs})"
   else
     fail "expected 65532:65532 ownership for ${cache_dirs}, got: ${owners}"
+  fi
+fi
+
+# Test 6 (sbt): a sandbox that runs the image under another UID needs the working directory open to it
+if [[ "${TOOL}" == "sbt" ]]; then
+  home_mode="$(docker run --rm "$IMAGE" "stat -c '%a' /home/nonroot" || true)"
+  if [[ "${home_mode}" == "1777" ]]; then
+    pass "/home/nonroot is open to any user, sticky"
+  else
+    fail "expected mode 1777 for /home/nonroot, got: ${home_mode}"
+  fi
+fi
+
+# Test 7 (sbt): with a read-only root filesystem the warmed cache is copied into HOME
+if [[ "${TOOL}" == "sbt" ]]; then
+  if docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp "$IMAGE" "sbt --version && test -f /tmp/.sbt/.seeded" >/dev/null 2>&1; then
+    pass "read-only cache is copied into HOME"
+  else
+    fail "expected sbt to copy the read-only cache into HOME"
   fi
 fi
 

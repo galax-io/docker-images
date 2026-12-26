@@ -78,7 +78,7 @@ default_templates_ref() {
       printf '%s\n' "v0.13.0"
       ;;
     *)
-      printf '%s\n' "v0.16.9"
+      printf '%s\n' "v0.16.10"
       ;;
   esac
 }

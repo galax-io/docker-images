@@ -141,6 +141,7 @@ check_version_sync() {
   for pair in \
     "java.Dockerfile:GALAXIO_CLI_VERSION" \
     "java.Dockerfile:GALAXIO_CLI_CHECKSUM" \
+    "java.Dockerfile:GALAXIO_CLI_CHECKSUM_ARM64" \
     "gatling-builder.Dockerfile:SBT_VERSION" \
     "gatling-builder.Dockerfile:SCALA_VERSION" \
     "gatling-builder.Dockerfile:SCALA_CHECKSUM" \
@@ -149,6 +150,7 @@ check_version_sync() {
     "gatling-builder.Dockerfile:GATLING_SBT_VERSION" \
     "gatling-builder.Dockerfile:GALAXIO_CLI_VERSION" \
     "gatling-builder.Dockerfile:GALAXIO_CLI_CHECKSUM" \
+    "gatling-builder.Dockerfile:GALAXIO_CLI_CHECKSUM_ARM64" \
     "gatling-builder.Dockerfile:MAVEN_VERSION" \
     "gatling-builder.Dockerfile:GRADLE_VERSION"; do
     file="${pair%%:*}"

@@ -365,14 +365,14 @@ EOF
       sh "${SCRIPT}" 1.13.2 3.13.5 1.31.0 4.18.1
   )
 
-  assert_file_contains "${log_file}" "https://github.com/galax-io/templates-gatling/archive/refs/tags/v0.16.9.tar.gz"
+  assert_file_contains "${log_file}" "https://github.com/galax-io/templates-gatling/archive/refs/tags/v0.16.10.tar.gz"
   if grep -F -- 'refs/heads/main' "${log_file}" >/dev/null 2>&1; then
     fail "expected pinned tag URL instead of refs/heads/main"
   fi
 
   rm -rf "${tmpdir}"
   trap - EXIT INT TERM
-  printf 'PASS: default templates ref is pinned to tag v0.16.9\n'
+  printf 'PASS: default templates ref is pinned to tag v0.16.10\n'
 }
 
 run_case "local bootstrap defaults" "" "gatling/scala-sbt" "https://example.invalid/templates-gatling.tar.gz" "local:./warmup-registry"

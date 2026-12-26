@@ -28,7 +28,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # Collect binaries and their shared library dependencies.
 # Everything under /debug-root/usr/ — avoids conflict with /lib -> usr/lib symlink in target image.
-RUN mkdir -p /debug-root/usr/bin /debug-root/usr/lib/x86_64-linux-gnu /debug-root/usr/share && \
+RUN libdir="/debug-root/usr/lib/$(uname -m)-linux-gnu" && \
+    mkdir -p /debug-root/usr/bin "${libdir}" /debug-root/usr/share && \
     # Required binaries — fail if any missing
     cp -L /usr/bin/curl /debug-root/usr/bin/curl && \
     cp -L /usr/bin/git  /debug-root/usr/bin/git  && \
@@ -46,7 +47,7 @@ RUN mkdir -p /debug-root/usr/bin /debug-root/usr/lib/x86_64-linux-gnu /debug-roo
         | awk '/=>[[:space:]]\// { print $3 }' \
         | while read -r lib; do \
             if [ -f "${lib}" ]; then \
-              cp -nL "${lib}" /debug-root/usr/lib/x86_64-linux-gnu/; \
+              cp -nL "${lib}" "${libdir}/"; \
             fi; \
           done; \
     done && \

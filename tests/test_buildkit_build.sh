@@ -264,6 +264,14 @@ assert_file_contains "${metrics_file}" "CACHE_HIT_PCT=50"
 grep -qE '^DURATION_SECONDS=[0-9]+$' "${metrics_file}" || fail "expected integer DURATION_SECONDS in ${metrics_file}"
 printf 'PASS: buildkit helper records duration and cache hit metrics for METRICS_FILE\n'
 
+unpublished PLATFORMS='linux/amd64,linux/arm64'
+assert_file_contains "${args_file}" "platform=linux/amd64,linux/arm64"
+unpublished
+if grep -F -- 'platform=' "${args_file}" >/dev/null; then
+  fail "expected no platform option without PLATFORMS"
+fi
+printf 'PASS: buildkit helper builds the platforms of PLATFORMS\n'
+
 spdx_header='# SPDX-License-Identifier: Apache-2.0'
 [[ "$(sed -n 1p "${SCRIPT}")" == '#!/usr/bin/env bash' ]] || fail "expected the shebang of ${SCRIPT} to stay on line 1"
 [[ "$(sed -n 2p "${SCRIPT}")" == "${spdx_header}" ]] || fail "expected '${spdx_header}' on line 2 of ${SCRIPT}"

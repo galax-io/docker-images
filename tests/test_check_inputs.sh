@@ -64,7 +64,7 @@ assert_fails_with "${d}" "40-char commit SHA" "rejects unpinned GitHub Action"
 # 5. Rejects main fallback in sbt-warmup.sh.
 d="${tmpdir}/warmup-main"
 make_clean_repo "${d}"
-sed 's|"v0\.16\.9"|"main"|' "${d}/resources/sbt-warmup.sh" >"${d}/tmp"
+sed 's|"v0\.16\.10"|"main"|' "${d}/resources/sbt-warmup.sh" >"${d}/tmp"
 mv "${d}/tmp" "${d}/resources/sbt-warmup.sh"
 assert_fails_with "${d}" "must not fall back to 'main'" "rejects main fallback in sbt-warmup.sh"
 
@@ -74,6 +74,12 @@ make_clean_repo "${d}"
 sed 's/^MAVEN_VERSION=.*/MAVEN_VERSION=3.9.99/' "${d}/.github/versions.env" >"${d}/tmp"
 mv "${d}/tmp" "${d}/.github/versions.env"
 assert_fails_with "${d}" "does not match .github/versions.env" "rejects version drift"
+
+d="${tmpdir}/drift-arm64"
+make_clean_repo "${d}"
+sed 's/^GALAXIO_CLI_CHECKSUM_ARM64=.*/GALAXIO_CLI_CHECKSUM_ARM64=0/' "${d}/.github/versions.env" >"${d}/tmp"
+mv "${d}/tmp" "${d}/.github/versions.env"
+assert_fails_with "${d}" "GALAXIO_CLI_CHECKSUM_ARM64=" "rejects arm64 checksum drift"
 
 # 7. Rejects missing explicit GALAXIO_CLI_CHECKSUM in _build-images.yml.
 d="${tmpdir}/missing-arg"

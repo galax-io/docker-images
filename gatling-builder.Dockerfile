@@ -19,6 +19,7 @@ ARG GALAXIO_CLI_VERSION=0.22.0
 # SHA256 checksum of galaxio-cli binary release for verification.
 # See: https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/checksums.txt
 ARG GALAXIO_CLI_CHECKSUM=c0f3a1c2c21030406bef16a14933e1b176020f440a2b964b1332e0e79b268d92
+ARG GALAXIO_CLI_CHECKSUM_ARM64=d7a4fbdc7981a58961d573f1e3c6412b5b8abbe573b4fcdc4199932f4b631dd1
 
 # Maven warmup stage
 FROM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS warmup-maven-17
@@ -56,8 +57,9 @@ WORKDIR /home/gradle
 COPY --chmod=0755 resources/gradle-warmup.sh /home/gradle/gradle-warmup.sh
 RUN /home/gradle/gradle-warmup.sh "${GATLING_VERSION}" && rm -f /home/gradle/gradle-warmup.sh
 
-# sbt warmup stage
-FROM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_1.13.2_2.13.18@sha256:cba0b9a677b76c3005cfc88365b017ddd48284ac7ea1962e2770f03d94cbf46c AS warmup-sbt
+# sbt warmup stage: the caches and distributions it leaves are JVM artifacts, so it runs on the build platform
+# rather than under emulation.
+FROM --platform=$BUILDPLATFORM sbtscala/scala-sbt:eclipse-temurin-21.0.13.1_2_1.13.2_2.13.18@sha256:cba0b9a677b76c3005cfc88365b017ddd48284ac7ea1962e2770f03d94cbf46c AS warmup-sbt
 
 ARG SBT_VERSION
 ARG SCALA_VERSION
@@ -67,6 +69,8 @@ ARG GATLING_SBT_VERSION
 ARG PICATINNY_VERSION
 ARG GALAXIO_CLI_VERSION
 ARG GALAXIO_CLI_CHECKSUM
+ARG GALAXIO_CLI_CHECKSUM_ARM64
+ARG BUILDARCH
 
 ENV HOME=/home/sbtuser \
     SBT_HOME=/home/sbtuser/.sbt \
@@ -79,10 +83,15 @@ ENV HOME=/home/sbtuser \
 
 USER root
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN curl -fsSL \
-      "https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/galaxio_${GALAXIO_CLI_VERSION}_linux_amd64.tar.gz" \
+RUN case "${BUILDARCH}" in \
+      amd64) checksum="${GALAXIO_CLI_CHECKSUM}" ;; \
+      arm64) checksum="${GALAXIO_CLI_CHECKSUM_ARM64}" ;; \
+      *) echo "unsupported architecture: ${BUILDARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL \
+      "https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/galaxio_${GALAXIO_CLI_VERSION}_linux_${BUILDARCH}.tar.gz" \
       -o /tmp/galaxio.tar.gz && \
-    echo "${GALAXIO_CLI_CHECKSUM}  /tmp/galaxio.tar.gz" | sha256sum -c - && \
+    echo "${checksum}  /tmp/galaxio.tar.gz" | sha256sum -c - && \
     tar -xz -C /usr/local/bin -f /tmp/galaxio.tar.gz galaxio && \
     chmod 0755 /usr/local/bin/galaxio && \
     rm -f /tmp/galaxio.tar.gz && \
@@ -105,7 +114,18 @@ RUN /home/sbtuser/sbt-warmup.sh \
       "${GATLING_SBT_VERSION}" && \
     find /home/sbtuser/.sbt/ -name "*.lock" -type f -delete && \
     find /home/sbtuser/.cache/ -name "*.lock" -type f -delete && \
+    rm -rf /home/sbtuser/.cache/sbt/rt && \
     rm -f /home/sbtuser/sbt-warmup.sh
+
+USER root
+ARG TARGETARCH
+RUN case "${TARGETARCH}" in \
+      amd64) sbtn=sbtn-x86_64-pc-linux ;; \
+      arm64) sbtn=sbtn-aarch64-pc-linux ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    test -x "/usr/share/sbt/bin/${sbtn}" && \
+    find /usr/share/sbt/bin -name "sbtn-*" ! -name "${sbtn}" -type f -delete
 
 # Shared builder base stage
 FROM ${BASE_REF} AS base-builder
@@ -154,11 +174,19 @@ RUN gradle --version && galaxio version
 # sbt builder stage
 FROM base-builder AS tool-sbt
 LABEL org.opencontainers.image.description="Builder image for Gatling Scala/SBT projects with warmed Coursier and SBT caches."
+USER root
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && \
+    apt-get install -y --no-install-recommends git && \
+    rm -rf /usr/share/doc /usr/share/man /usr/share/locale /var/log/*
+USER nonroot:nonroot
 COPY --from=warmup-sbt --link /usr/share/sbt/ /usr/share/sbt/
 COPY --from=warmup-sbt --link /usr/share/scala/ /usr/share/scala/
-COPY --from=warmup-sbt --link /usr/local/bin/sbt /usr/local/bin/sbt
-COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.sbt/ /home/nonroot/.sbt/
-COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.cache/ /home/nonroot/.cache/
+COPY --from=warmup-sbt --link /usr/local/bin/sbt /usr/local/libexec/sbt
+COPY --link --chmod=0755 resources/sbt-wrapper.sh /usr/local/bin/sbt
+COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.sbt/ /opt/sbt-cache/.sbt/
+COPY --from=warmup-sbt --link --chown=65532:65532 /home/sbtuser/.cache/ /opt/sbt-cache/.cache/
 ENV SBT_HOME=/home/nonroot/.sbt \
     COURSIER_CACHE=/home/nonroot/.cache/coursier/v1 \
     SCALA_HOME=/usr/share/scala \
@@ -177,6 +205,14 @@ ENV SBT_HOME=/home/nonroot/.sbt \
                        -XX:MaxRAMPercentage=80.0 \
                        -XX:+UseG1GC" \
     PATH=/opt/java/openjdk/bin:/usr/local/bin:/usr/share/scala/bin:/usr/bin:/bin
-RUN sbt --version && scala --version && galaxio version
+RUN --mount=type=bind,source=resources/sbt-rt-stub.sh,target=/tmp/sbt-rt-stub.sh \
+    export HOME=/tmp && \
+    rm -rf /home/nonroot/.sbt /home/nonroot/.cache && \
+    ln -s /opt/sbt-cache/.sbt /home/nonroot/.sbt && \
+    ln -s /opt/sbt-cache/.cache /home/nonroot/.cache && \
+    export HOME=/home/nonroot && \
+    chmod 1777 /home/nonroot && \
+    /tmp/sbt-rt-stub.sh /usr/share/sbt/bin/sbt-launch.jar && \
+    sbt --version && scala --version && galaxio version && git --version
 
 FROM tool-${BUILDER_TOOL}

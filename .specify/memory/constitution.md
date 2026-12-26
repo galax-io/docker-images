@@ -107,7 +107,7 @@ Every behavior change in repository scripts, workflows, or image builds is drive
 - Test strength is verified, not assumed: mutation testing on the changed files where a mutation tool exists, and a deliberate-mutant spot check where it does not.
 - A change to a shell script MUST pass ShellCheck (`.github/workflows/shellcheck.yml`, severity
   warning) and keep `set -euo pipefail` (or `set -eu` for POSIX `sh`).
-- A change to a Dockerfile MUST pass `hadolint *.Dockerfile` before commit (`AGENTS.md`).
+- A change to a Dockerfile MUST pass `hadolint` before commit (`lefthook.yml`).
 - A change to `.github/scripts/buildkit-build.sh` or `resources/sbt-warmup.sh` MUST come with a
   failing-then-passing case in `tests/test_buildkit_build.sh` or `tests/test_sbt_warmup.sh`.
 - Every runtime image MUST pass `tests/test_runtime_smoke.sh` and the `BasicSimulation` run against
@@ -168,4 +168,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 6.2.0 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-26
+**Version**: 6.2.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-26

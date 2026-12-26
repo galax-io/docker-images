@@ -12,18 +12,6 @@ The principles of this repository are in `.specify/memory/constitution.md`.
 
 Dockerfiles built with BuildKit; bash scripts and hermetic bash test suites; GitHub Actions workflows. Gatling on sbt, Maven and Gradle, Java 17 and 21; `galaxio-cli` for the sbt warmup. Versions are the `ARG` defaults of the Dockerfiles and `.github/versions.env`.
 
-## Commands
-
-```bash
-# hooks         scripts/install-hooks.sh once per clone (brew install lefthook shfmt shellcheck hadolint); the hook runs lefthook.yml, CI checks the same
-# test          rc=0; for t in tests/test_{buildkit_build,check_inputs,check_spdx_headers,detect_scope,integration_commands,pull_request_build,run_gatling_simulation,runtime_smoke_unit,sbt_warmup,verify_image}.sh scripts/*_test.sh .githooks/*_test.sh; do bash "$t" || rc=1; done; [ "$rc" = 0 ]
-# smoke         tests/test_runtime_smoke.sh <image>
-# integration   tests/test_integration.sh <image> [image-type]
-# simulation    tests/run_gatling_simulation.sh <runtime image> <sbt|maven|gradle>
-```
-
-A change is done when the tests above pass and the jobs of `lefthook.yml`, the formatters and linters, find nothing; run them by hand where the hook does not run. The `# release-check` lines are what the release checks besides: run one when the change touches what it checks.
-
 ## Structure
 
 `java.Dockerfile`, `gatling-*.Dockerfile` -> the Gatling chain; `resources/` -> files the builds copy in (`sbt`/`maven`/`gradle` warmup scripts); `.github/versions.env` -> shared CI versions and cache ref; `.github/image-budgets.env` -> per-role size, layer, and cache-hit budgets; `.trivyignore.yaml` -> expiring Trivy ignore policy; `.github/actions/` -> composite actions (BuildKit setup, Trivy scan, cosign/SBOM/provenance); `.github/scripts/` -> BuildKit helper, image verification, scope detector, inputs check, and SPDX check; `.github/workflows/` -> builds, reusable `_build-images.yml`, release, scheduled security rescan, and checks; `scripts/` -> checks of the rules files and of the Spec Kit kit, and the hook installer; `tests/` -> test suites and the Gatling projects of the simulation runs (`fixtures/`); `catalog-info.yaml` -> catalog entry and relations.
@@ -43,15 +31,15 @@ BuildKit cache lives in `ghcr.io/galax-io/docker-images-cache`. Pull request bui
 
 ## Test Model
 
-The test rules are the constitution's Principle VII; this is how each layer runs.
+The test rules are the constitution's Principle VII; this is what each layer covers.
 
-| Layer | What it covers | Run |
-|---|---|---|
-| script | hermetic bash suites with stubbed binaries: BuildKit helper, image verification, scope detector, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook | the `# test` line |
-| image build | the last `RUN` of each Dockerfile proves its tools | the build workflows |
-| runtime smoke | a runtime image: UID 65532, build tool, entrypoint | `tests/test_runtime_smoke.sh <image>`; the build workflows |
-| integration | a pulled image of any role | `tests/test_integration.sh <image> [image-type]` |
-| simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed | `tests/run_gatling_simulation.sh <image> <tool>`; `.github/workflows/_build-images.yml` |
+| Layer | What it covers |
+|---|---|
+| script | hermetic bash suites with stubbed binaries: BuildKit helper, image verification, scope detector, sbt warmup, SPDX headers, pull request workflow, simulation run, integration commands, Spec Kit kit, worktree hook |
+| image build | the last `RUN` of each Dockerfile proves its tools; the build workflows run it |
+| runtime smoke | a runtime image: UID 65532, build tool, entrypoint; the build workflows run it |
+| integration | a pulled image of any role |
+| simulation | `BasicSimulation` of `tests/fixtures/<tool>` in a runtime image, against a server the simulation starts itself; red when it did not run or its request failed; `.github/workflows/_build-images.yml` runs it |
 
 ## Boundaries
 
@@ -91,6 +79,6 @@ The chain: 4 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - Strip docs, man and locale in final stages; leave no JDK `src.zip`, `demo`, `man` or `jmods` in an image
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
-- Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env` (`bash .github/scripts/check-inputs.sh` verifies sync and digests)
+- Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env`; CI checks that they agree and that the digests are pinned
 - Required CI build-args: `JAVA_VERSION`, `BASE_VERSION`, `GALAXIO_CLI_VERSION`, `GALAXIO_CLI_CHECKSUM`, `SBT_VERSION`, `SCALA_VERSION`, `SCALA_CHECKSUM`, `GATLING_VERSION`, `GATLING_SBT_VERSION`, `PICATINNY_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`, `BUILDER_IMAGE`, `BUILDER_VERSION`, `BUILDER_TOOL`, `RUNTIME_IMAGE`, `RUNTIME_VERSION`, `IMAGE_REVISION`, `IMAGE_CREATED`
 - CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`

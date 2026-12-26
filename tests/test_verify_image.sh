@@ -21,6 +21,8 @@ trap 'rm -rf "$tmpdir"' EXIT INT TERM
 
 mockbin="${tmpdir}/mockbin"
 mkdir -p "${mockbin}"
+jq_path="$(command -v jq)" || fail "jq is not on PATH"
+ln -s "${jq_path}" "${mockbin}/jq"
 
 cat >"${mockbin}/docker" <<'EOF'
 #!/usr/bin/env bash

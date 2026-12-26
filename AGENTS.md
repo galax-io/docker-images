@@ -80,5 +80,5 @@ The chain: 4 Dockerfiles → 20 image tags. The chain starts at `debian:bookworm
 - nonroot uid/gid `65532` everywhere: `--chown`, `useradd`, `USER`
 - Shell scripts: `set -euo pipefail`, shellcheck-clean
 - Version bumps: update Dockerfile `ARG` defaults + `.github/versions.env`; CI checks that they agree and that the digests are pinned
-- Required CI build-args: `JAVA_VERSION`, `BASE_VERSION`, `GALAXIO_CLI_VERSION`, `GALAXIO_CLI_CHECKSUM`, `SBT_VERSION`, `SCALA_VERSION`, `SCALA_CHECKSUM`, `GATLING_VERSION`, `GATLING_SBT_VERSION`, `PICATINNY_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`, `BUILDER_IMAGE`, `BUILDER_VERSION`, `BUILDER_TOOL`, `RUNTIME_IMAGE`, `RUNTIME_VERSION`, `IMAGE_REVISION`, `IMAGE_CREATED`
+- Required CI build-args: `JAVA_VERSION`, `BASE_VERSION`, `GALAXIO_CLI_VERSION`, `GALAXIO_CLI_CHECKSUM`, `GALAXIO_CLI_CHECKSUM_ARM64`, `SBT_VERSION`, `SCALA_VERSION`, `SCALA_CHECKSUM`, `GATLING_VERSION`, `GATLING_SBT_VERSION`, `PICATINNY_VERSION`, `MAVEN_VERSION`, `GRADLE_VERSION`, `BUILDER_IMAGE`, `BUILDER_VERSION`, `BUILDER_TOOL`, `RUNTIME_IMAGE`, `RUNTIME_VERSION`, `IMAGE_REVISION`, `IMAGE_CREATED`
 - CI builds go through `.github/scripts/buildkit-build.sh`, not `docker build`

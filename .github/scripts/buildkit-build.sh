@@ -69,6 +69,11 @@ common_buildctl_args=(
   --import-cache "type=registry,ref=${CACHE_REF}"
 )
 
+# PLATFORMS: comma-separated target platforms; unset builds for the daemon's own.
+if [[ -n "${PLATFORMS:-}" ]]; then
+  common_buildctl_args+=(--opt "platform=${PLATFORMS}")
+fi
+
 if [[ -n "${BUILD_ARGS:-}" ]]; then
   while IFS= read -r build_arg; do
     common_buildctl_args+=(--opt "build-arg:${build_arg}")

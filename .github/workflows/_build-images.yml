@@ -99,15 +99,16 @@ jobs:
           exit "${rc}"
 
   build-jdk:
-    name: Build base-jdk ${{ matrix.java-version }}
+    name: Build base-jdk ${{ matrix.java-version }}${{ matrix.arch == 'arm64' && ' (arm64)' || '' }}
     needs: [preflight]
     if: ${{ inputs.jdk && (inputs.push_images || inputs.cache_export || !inputs.gatling_any) }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         java-version: ['17', '21']
+        arch: [amd64, arm64]
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,6 +128,8 @@ jobs:
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
+        with:
+          arch: ${{ matrix.arch }}
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -145,12 +148,12 @@ jobs:
           export IMAGE_NAME="galaxioteam/base-jdk"
           export IMAGE_TAGS="${JAVA_VERSION}-local"
           export DOCKERFILE_PATH="java.Dockerfile"
-          export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}"
+          export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}${{ matrix.arch == 'arm64' && '-arm64' || '' }}"
           export PUSH_IMAGE="false"
           export DOCKER_LOAD="true"
           export OCI_LAYOUT_DIR="${RUNNER_TEMP}/base-jdk-oci"
           export METRICS_FILE="${RUNNER_TEMP}/base-jdk.metrics"
-          export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
+          export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nGALAXIO_CLI_CHECKSUM_ARM64='"${GALAXIO_CLI_CHECKSUM_ARM64}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
           export CONTEXT_DIR="."
           ./.github/scripts/buildkit-build.sh
 
@@ -166,7 +169,7 @@ jobs:
         uses: ./.github/actions/scan-image
         with:
           image-ref: galaxioteam/base-jdk:${{ matrix.java-version }}-local
-          sarif-category: base-jdk-${{ matrix.java-version }}
+          sarif-category: base-jdk-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           upload-sarif: ${{ env.UPLOAD_SARIF }}
 
       - name: Remove local base-jdk image
@@ -174,16 +177,22 @@ jobs:
         run: docker rmi -f "galaxioteam/base-jdk:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
 
   build-gatling-chain:
-    name: Build gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }})
+    name: Build gatling-${{ matrix.tool }}-chain (java ${{ matrix.java-version }}${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     needs: [preflight, build-jdk]
     if: ${{ !cancelled() && inputs.gatling_any && needs.preflight.result == 'success' && (needs.build-jdk.result == 'success' || needs.build-jdk.result == 'skipped') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         java-version: ['17', '21']
         tool: ${{ fromJson(inputs.gatling_any && inputs.gatling_tools || '["sbt"]') }}
+        arch: [amd64, arm64]
+        exclude:
+          - tool: maven
+            arch: arm64
+          - tool: gradle
+            arch: arm64
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,6 +212,8 @@ jobs:
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
+        with:
+          arch: ${{ matrix.arch }}
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -212,12 +223,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build base-jdk locally for chain
-        if: ${{ inputs.jdk }}
+        if: ${{ (inputs.jdk || matrix.arch == 'arm64') }}
         env:
           IMAGE_NAME: galaxioteam/base-jdk
           IMAGE_TAGS: ${{ matrix.java-version }}-local
           DOCKERFILE_PATH: java.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:base-jdk-${{ matrix.java-version }}
+          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:base-jdk-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: 'false'
           DOCKER_LOAD: ${{ (!inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt') && 'true' || 'false' }}
@@ -227,13 +238,14 @@ jobs:
             JAVA_VERSION=${{ matrix.java-version }}
             GALAXIO_CLI_VERSION=${{ env.GALAXIO_CLI_VERSION }}
             GALAXIO_CLI_CHECKSUM=${{ env.GALAXIO_CLI_CHECKSUM }}
+            GALAXIO_CLI_CHECKSUM_ARM64=${{ env.GALAXIO_CLI_CHECKSUM_ARM64 }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_CREATED=${{ env.IMAGE_CREATED }}
           CONTEXT_DIR: .
         run: ./.github/scripts/buildkit-build.sh
 
       - name: Verify base-jdk UID and budgets (PR local chain)
-        if: ${{ inputs.jdk && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        if: ${{ (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
         env:
           IMAGE_REF: galaxioteam/base-jdk:${{ matrix.java-version }}-local
           IMAGE_ROLE: base-jdk
@@ -242,15 +254,15 @@ jobs:
         run: ./.github/scripts/verify-image.sh
 
       - name: Scan base-jdk with Trivy (PR local chain)
-        if: ${{ inputs.jdk && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        if: ${{ (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
         uses: ./.github/actions/scan-image
         with:
           image-ref: galaxioteam/base-jdk:${{ matrix.java-version }}-local
-          sarif-category: base-jdk-${{ matrix.java-version }}
+          sarif-category: base-jdk-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           upload-sarif: ${{ env.UPLOAD_SARIF }}
 
       - name: Remove local base-jdk image (PR local chain)
-        if: ${{ always() && inputs.jdk && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        if: ${{ always() && (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
         run: docker rmi -f "galaxioteam/base-jdk:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
 
       - name: Prepare tool build args
@@ -275,6 +287,7 @@ jobs:
                 echo "PICATINNY_VERSION=${PICATINNY_VERSION}"
                 echo "GALAXIO_CLI_VERSION=${GALAXIO_CLI_VERSION}"
                 echo "GALAXIO_CLI_CHECKSUM=${GALAXIO_CLI_CHECKSUM}"
+                echo "GALAXIO_CLI_CHECKSUM_ARM64=${GALAXIO_CLI_CHECKSUM_ARM64}"
                 ;;
               maven)
                 echo "MAVEN_VERSION=${MAVEN_VERSION}"
@@ -291,7 +304,7 @@ jobs:
         env:
           TOOL: ${{ matrix.tool }}
           JAVA_VERSION: ${{ matrix.java-version }}
-          JDK_BUILT: ${{ inputs.jdk }}
+          JDK_BUILT: ${{ (inputs.jdk || matrix.arch == 'arm64') }}
           CACHE_EXPORT: ${{ inputs.cache_export }}
           BASE_JDK_VERSION: ${{ inputs.base_jdk_version }}
           BASE_OCI_DIR: ${{ runner.temp }}/base-jdk-oci
@@ -316,7 +329,7 @@ jobs:
           export IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder"
           export IMAGE_TAGS="${JAVA_VERSION}-local"
           export DOCKERFILE_PATH="gatling-builder.Dockerfile"
-          export CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-builder-${JAVA_VERSION}"
+          export CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-builder-${JAVA_VERSION}${{ matrix.arch == 'arm64' && '-arm64' || '' }}"
           export PUSH_IMAGE="false"
           export DOCKER_LOAD="true"
           export OCI_LAYOUT_DIR="${BUILDER_OCI_DIR}"
@@ -337,7 +350,7 @@ jobs:
         uses: ./.github/actions/scan-image
         with:
           image-ref: galaxioteam/gatling-${{ matrix.tool }}-builder:${{ matrix.java-version }}-local
-          sarif-category: gatling-${{ matrix.tool }}-builder-${{ matrix.java-version }}
+          sarif-category: gatling-${{ matrix.tool }}-builder-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           upload-sarif: ${{ env.UPLOAD_SARIF }}
 
       - name: Remove local builder image
@@ -348,7 +361,7 @@ jobs:
           IMAGE_NAME: galaxioteam/gatling-${{ matrix.tool }}-runtime
           IMAGE_TAGS: ${{ matrix.java-version }}-local
           DOCKERFILE_PATH: gatling-runtime.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:gatling-${{ matrix.tool }}-runtime-${{ matrix.java-version }}
+          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:gatling-${{ matrix.tool }}-runtime-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: ${{ inputs.cache_export }}
           DOCKER_LOAD: 'true'
@@ -389,7 +402,7 @@ jobs:
         uses: ./.github/actions/scan-image
         with:
           image-ref: galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local
-          sarif-category: gatling-${{ matrix.tool }}-runtime-${{ matrix.java-version }}
+          sarif-category: gatling-${{ matrix.tool }}-runtime-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           upload-sarif: ${{ env.UPLOAD_SARIF }}
 
       - name: Remove local runtime image
@@ -400,7 +413,7 @@ jobs:
           IMAGE_NAME: galaxioteam/gatling-${{ matrix.tool }}-debug
           IMAGE_TAGS: ${{ matrix.java-version }}-local
           DOCKERFILE_PATH: gatling-debug.Dockerfile
-          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:gatling-${{ matrix.tool }}-debug-${{ matrix.java-version }}
+          CACHE_REF: ${{ env.CACHE_REPOSITORY }}:gatling-${{ matrix.tool }}-debug-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: ${{ inputs.cache_export }}
           DOCKER_LOAD: 'true'
@@ -428,7 +441,7 @@ jobs:
         uses: ./.github/actions/scan-image
         with:
           image-ref: galaxioteam/gatling-${{ matrix.tool }}-debug:${{ matrix.java-version }}-local
-          sarif-category: gatling-${{ matrix.tool }}-debug-${{ matrix.java-version }}
+          sarif-category: gatling-${{ matrix.tool }}-debug-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           upload-sarif: ${{ env.UPLOAD_SARIF }}
 
       - name: Remove local debug image
@@ -457,6 +470,11 @@ jobs:
           set -euo pipefail
           grep -E '^[A-Z0-9_]+=' .github/versions.env >>"${GITHUB_ENV}"
           echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
+
+      - name: Set up QEMU for the arm64 layers
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -490,9 +508,10 @@ jobs:
           export DOCKERFILE_PATH="java.Dockerfile"
           export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}"
           export PUSH_IMAGE="true"
+          export PLATFORMS="linux/amd64,linux/arm64"
           export CACHE_EXPORT="false"
           export METADATA_FILE="${meta_file}"
-          export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
+          export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nGALAXIO_CLI_CHECKSUM_ARM64='"${GALAXIO_CLI_CHECKSUM_ARM64}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
           export CONTEXT_DIR="."
           ./.github/scripts/buildkit-build.sh
           digest="$(jq -er '.["containerimage.digest"]' "${meta_file}")"
@@ -529,6 +548,12 @@ jobs:
           set -euo pipefail
           grep -E '^[A-Z0-9_]+=' .github/versions.env >>"${GITHUB_ENV}"
           echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
+
+      - name: Set up QEMU for the arm64 layers
+        if: ${{ matrix.tool == 'sbt' }}
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
 
       - name: Set up BuildKit
         uses: ./.github/actions/setup-buildkit
@@ -583,6 +608,7 @@ jobs:
                 echo "PICATINNY_VERSION=${PICATINNY_VERSION}"
                 echo "GALAXIO_CLI_VERSION=${GALAXIO_CLI_VERSION}"
                 echo "GALAXIO_CLI_CHECKSUM=${GALAXIO_CLI_CHECKSUM}"
+                echo "GALAXIO_CLI_CHECKSUM_ARM64=${GALAXIO_CLI_CHECKSUM_ARM64}"
                 ;;
               maven)
                 echo "MAVEN_VERSION=${MAVEN_VERSION}"
@@ -595,6 +621,10 @@ jobs:
             esac
           } >"${RUNNER_TEMP}/tool-build-args.txt"
           builder_args="$(cat "${RUNNER_TEMP}/tool-build-args.txt")"
+
+          if [[ "${TOOL}" == "sbt" ]]; then
+            export PLATFORMS="linux/amd64,linux/arm64"
+          fi
 
           builder_meta="${RUNNER_TEMP}/builder.metadata.json"
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder" \

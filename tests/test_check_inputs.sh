@@ -64,7 +64,7 @@ assert_fails_with "${d}" "40-char commit SHA" "rejects unpinned GitHub Action"
 # 5. Rejects main fallback in sbt-warmup.sh.
 d="${tmpdir}/warmup-main"
 make_clean_repo "${d}"
-sed 's|"v0\.16\.9"|"main"|' "${d}/resources/sbt-warmup.sh" >"${d}/tmp"
+sed 's|"v0\.16\.10"|"main"|' "${d}/resources/sbt-warmup.sh" >"${d}/tmp"
 mv "${d}/tmp" "${d}/resources/sbt-warmup.sh"
 assert_fails_with "${d}" "must not fall back to 'main'" "rejects main fallback in sbt-warmup.sh"
 

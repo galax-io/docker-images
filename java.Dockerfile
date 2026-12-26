@@ -32,10 +32,12 @@ RUN rm -rf \
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS downloader
 
+ARG TARGETARCH
 ARG GALAXIO_CLI_VERSION
-# SHA256 checksum of the galaxio-cli release tar.gz. Verified before installation.
+# SHA256 checksums of the galaxio-cli release tar.gz per architecture. Verified before installation.
 # Find current checksums at: https://github.com/galax-io/galaxio-cli/releases/download/v{VERSION}/checksums.txt
 ARG GALAXIO_CLI_CHECKSUM=c0f3a1c2c21030406bef16a14933e1b176020f440a2b964b1332e0e79b268d92
+ARG GALAXIO_CLI_CHECKSUM_ARM64=d7a4fbdc7981a58961d573f1e3c6412b5b8abbe573b4fcdc4199932f4b631dd1
 
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 
@@ -43,10 +45,15 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates curl && \
     rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL \
-      "https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/galaxio_${GALAXIO_CLI_VERSION}_linux_amd64.tar.gz" \
+RUN case "${TARGETARCH}" in \
+      amd64) checksum="${GALAXIO_CLI_CHECKSUM}" ;; \
+      arm64) checksum="${GALAXIO_CLI_CHECKSUM_ARM64}" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL \
+      "https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/galaxio_${GALAXIO_CLI_VERSION}_linux_${TARGETARCH}.tar.gz" \
       -o /tmp/galaxio.tar.gz && \
-    echo "${GALAXIO_CLI_CHECKSUM}  /tmp/galaxio.tar.gz" | sha256sum -c - && \
+    echo "${checksum}  /tmp/galaxio.tar.gz" | sha256sum -c - && \
     tar -xz -C /usr/local/bin -f /tmp/galaxio.tar.gz galaxio && \
     rm /tmp/galaxio.tar.gz && \
     chmod 0555 /usr/local/bin/galaxio && \

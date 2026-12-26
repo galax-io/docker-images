@@ -75,6 +75,12 @@ sed 's/^MAVEN_VERSION=.*/MAVEN_VERSION=3.9.99/' "${d}/.github/versions.env" >"${
 mv "${d}/tmp" "${d}/.github/versions.env"
 assert_fails_with "${d}" "does not match .github/versions.env" "rejects version drift"
 
+d="${tmpdir}/drift-arm64"
+make_clean_repo "${d}"
+sed 's/^GALAXIO_CLI_CHECKSUM_ARM64=.*/GALAXIO_CLI_CHECKSUM_ARM64=0/' "${d}/.github/versions.env" >"${d}/tmp"
+mv "${d}/tmp" "${d}/.github/versions.env"
+assert_fails_with "${d}" "GALAXIO_CLI_CHECKSUM_ARM64=" "rejects arm64 checksum drift"
+
 # 7. Rejects missing explicit GALAXIO_CLI_CHECKSUM in _build-images.yml.
 d="${tmpdir}/missing-arg"
 make_clean_repo "${d}"

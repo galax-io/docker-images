@@ -80,7 +80,9 @@ check_dockerfiles() {
           alias_name="$(awk '{ for (i=1; i<=NF; i++) if (toupper($i)=="AS") { print $(i+1); exit } }' <<<"${line}")"
           if [[ "${stages}" == *" ${ref} "* ]]; then
             :
-          elif [[ "${ref}" =~ ^(jdk|warmup)-\$\{JAVA_VERSION\}$ ]]; then
+          elif [[ "${ref}" =~ ^(jdk|warmup|warmup-maven|warmup-gradle)-\$\{JAVA_VERSION\}$ ]]; then
+            :
+          elif [[ "${ref}" =~ ^tool-\$\{BUILDER_TOOL\}$ ]]; then
             :
           elif [[ "${ref}" =~ ^\$\{(BASE_REF|BUILDER_REF|RUNTIME_REF|RUNNER_IMAGE|BASE|JDK)\}$ ]]; then
             :
@@ -138,18 +140,16 @@ check_version_sync() {
   for pair in \
     "java.Dockerfile:GALAXIO_CLI_VERSION" \
     "java.Dockerfile:GALAXIO_CLI_CHECKSUM" \
-    "gatling-sbt-builder.Dockerfile:SBT_VERSION" \
-    "gatling-sbt-builder.Dockerfile:SCALA_VERSION" \
-    "gatling-sbt-builder.Dockerfile:SCALA_CHECKSUM" \
-    "gatling-sbt-builder.Dockerfile:PICATINNY_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GATLING_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GATLING_SBT_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GALAXIO_CLI_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GALAXIO_CLI_CHECKSUM" \
-    "gatling-maven-builder.Dockerfile:MAVEN_VERSION" \
-    "gatling-maven-builder.Dockerfile:GATLING_VERSION" \
-    "gatling-gradle-builder.Dockerfile:GRADLE_VERSION" \
-    "gatling-gradle-builder.Dockerfile:GATLING_VERSION"; do
+    "gatling-builder.Dockerfile:SBT_VERSION" \
+    "gatling-builder.Dockerfile:SCALA_VERSION" \
+    "gatling-builder.Dockerfile:SCALA_CHECKSUM" \
+    "gatling-builder.Dockerfile:PICATINNY_VERSION" \
+    "gatling-builder.Dockerfile:GATLING_VERSION" \
+    "gatling-builder.Dockerfile:GATLING_SBT_VERSION" \
+    "gatling-builder.Dockerfile:GALAXIO_CLI_VERSION" \
+    "gatling-builder.Dockerfile:GALAXIO_CLI_CHECKSUM" \
+    "gatling-builder.Dockerfile:MAVEN_VERSION" \
+    "gatling-builder.Dockerfile:GRADLE_VERSION"; do
     file="${pair%%:*}"
     key="${pair#*:}"
     [[ -f "${REPO_ROOT}/${file}" ]] || continue

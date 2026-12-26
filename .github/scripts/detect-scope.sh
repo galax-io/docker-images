@@ -114,6 +114,121 @@ apply_versions_env_diff() {
   done <<<"${diff_out}"
 }
 
+# Maps each 1-based line of a gatling-builder.Dockerfile revision to sbt|maven|gradle|all.
+classify_builder_lines() {
+  local rev="$1"
+  git show "${rev}:gatling-builder.Dockerfile" 2>/dev/null | awk '
+    BEGIN { stage = "global" }
+    {
+      if ($1 == "FROM") {
+        alias = ""
+        for (i = 2; i <= NF; i++) {
+          if (toupper($i) == "AS" && i + 1 <= NF) {
+            alias = $(i + 1)
+            break
+          }
+        }
+        if (alias ~ /^warmup-maven/ || alias == "tool-maven") {
+          stage = "maven"
+        } else if (alias ~ /^warmup-gradle/ || alias == "tool-gradle") {
+          stage = "gradle"
+        } else if (alias == "warmup-sbt" || alias == "tool-sbt") {
+          stage = "sbt"
+        } else {
+          stage = "all"
+        }
+        print stage
+        next
+      }
+      if (stage == "global") {
+        if ($0 ~ /^ARG[[:space:]]+MAVEN_/) {
+          print "maven"
+        } else if ($0 ~ /^ARG[[:space:]]+GRADLE_/) {
+          print "gradle"
+        } else if ($0 ~ /^ARG[[:space:]]+(SBT_|SCALA_|GATLING_SBT_|PICATINNY_|GALAXIO_CLI_)/) {
+          print "sbt"
+        } else if ($0 ~ /^[[:space:]]*(#|$)/) {
+          print "comment"
+        } else {
+          print "all"
+        }
+      } else {
+        print stage
+      }
+    }
+  '
+}
+
+# Sets Gatling tool scope flags based on changed stages/ARGs in gatling-builder.Dockerfile.
+apply_builder_dockerfile_diff() {
+  local base="$1"
+  local head="$2"
+  local diff_out="" rc=0
+  local base_map="" head_map=""
+  local line old_start old_count new_start new_count i scope
+
+  if ! base_map="$(classify_builder_lines "${base}")" || [[ -z "${base_map}" ]] ||
+    ! head_map="$(classify_builder_lines "${head}")" || [[ -z "${head_map}" ]]; then
+    enable_gatling_all
+    return 0
+  fi
+
+  diff_out="$(git diff -U0 --no-renames "${base}" "${head}" -- gatling-builder.Dockerfile)" || rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    echo "::warning::git diff exited ${rc} for gatling-builder.Dockerfile (${base}..${head}); failing open" >&2
+    enable_gatling_all
+    return 0
+  fi
+
+  local -a base_scopes=() head_scopes=()
+  while IFS= read -r line; do
+    base_scopes+=("${line}")
+  done <<<"${base_map}"
+  while IFS= read -r line; do
+    head_scopes+=("${line}")
+  done <<<"${head_map}"
+
+  while IFS= read -r line; do
+    [[ "${line}" == @@* ]] || continue
+    if [[ "${line}" =~ ^@@\ -([0-9]+)(,([0-9]+))?\ \+([0-9]+)(,([0-9]+))?\ @@ ]]; then
+      old_start="${BASH_REMATCH[1]}"
+      old_count="${BASH_REMATCH[3]:-1}"
+      new_start="${BASH_REMATCH[4]}"
+      new_count="${BASH_REMATCH[6]:-1}"
+
+      for ((i = 0; i < old_count; i++)); do
+        scope="${base_scopes[old_start + i - 1]:-all}"
+        case "${scope}" in
+          comment) continue ;;
+          sbt) sbt="true" ;;
+          maven) maven="true" ;;
+          gradle) gradle="true" ;;
+          *)
+            enable_gatling_all
+            return 0
+            ;;
+        esac
+      done
+      for ((i = 0; i < new_count; i++)); do
+        scope="${head_scopes[new_start + i - 1]:-all}"
+        case "${scope}" in
+          comment) continue ;;
+          sbt) sbt="true" ;;
+          maven) maven="true" ;;
+          gradle) gradle="true" ;;
+          *)
+            enable_gatling_all
+            return 0
+            ;;
+        esac
+      done
+    else
+      enable_gatling_all
+      return 0
+    fi
+  done <<<"${diff_out}"
+}
+
 # Evaluates whether diff $1..$2 touches each scope.
 eval_diff() {
   local base="$1"
@@ -150,13 +265,16 @@ eval_diff() {
         jdk="true"
         enable_gatling_all
         ;;
-      gatling-sbt-builder.Dockerfile | resources/sbt-warmup.sh | tests/fixtures/sbt/*)
+      gatling-builder.Dockerfile)
+        apply_builder_dockerfile_diff "${base}" "${head}"
+        ;;
+      resources/sbt-warmup.sh | tests/fixtures/sbt/*)
         sbt="true"
         ;;
-      gatling-maven-builder.Dockerfile | tests/fixtures/maven/*)
+      resources/maven-warmup.sh | tests/fixtures/maven/*)
         maven="true"
         ;;
-      gatling-gradle-builder.Dockerfile | tests/fixtures/gradle/*)
+      resources/gradle-warmup.sh | tests/fixtures/gradle/*)
         gradle="true"
         ;;
       gatling-runtime.Dockerfile | gatling-debug.Dockerfile | tests/test_runtime_smoke.sh | tests/run_gatling_simulation.sh)

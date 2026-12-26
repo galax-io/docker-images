@@ -261,6 +261,7 @@ jobs:
         run: |
           set -euo pipefail
           {
+            echo "BUILDER_TOOL=${TOOL}"
             echo "JAVA_VERSION=${JAVA_VERSION}"
             echo "IMAGE_REVISION=${IMAGE_REVISION}"
             echo "IMAGE_CREATED=${IMAGE_CREATED}"
@@ -314,7 +315,7 @@ jobs:
 
           export IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder"
           export IMAGE_TAGS="${JAVA_VERSION}-local"
-          export DOCKERFILE_PATH="gatling-${TOOL}-builder.Dockerfile"
+          export DOCKERFILE_PATH="gatling-builder.Dockerfile"
           export CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-builder-${JAVA_VERSION}"
           export PUSH_IMAGE="false"
           export DOCKER_LOAD="true"
@@ -568,6 +569,7 @@ jobs:
 
           {
             echo "BASE_VERSION=${base_version}"
+            echo "BUILDER_TOOL=${TOOL}"
             echo "JAVA_VERSION=${JAVA_VERSION}"
             echo "IMAGE_REVISION=${IMAGE_REVISION}"
             echo "IMAGE_CREATED=${IMAGE_CREATED}"
@@ -597,7 +599,7 @@ jobs:
           builder_meta="${RUNNER_TEMP}/builder.metadata.json"
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder" \
             IMAGE_TAGS="${image_tags}" \
-            DOCKERFILE_PATH="gatling-${TOOL}-builder.Dockerfile" \
+            DOCKERFILE_PATH="gatling-builder.Dockerfile" \
             CACHE_REF="${CACHE_REPOSITORY}:gatling-${TOOL}-builder-${JAVA_VERSION}" \
             PUSH_IMAGE="true" \
             CACHE_EXPORT="false" \

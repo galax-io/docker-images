@@ -45,12 +45,32 @@ init_repo() {
     echo "action" >.github/actions/setup-buildkit/action.yml
     echo "dockerignore" >.dockerignore
     echo "java" >java.Dockerfile
-    echo "sbt" >gatling-sbt-builder.Dockerfile
-    echo "maven" >gatling-maven-builder.Dockerfile
-    echo "gradle" >gatling-gradle-builder.Dockerfile
+    cat >gatling-builder.Dockerfile <<'EOF'
+ARG JAVA_VERSION=21
+ARG MAVEN_VERSION=3.9.16
+ARG GRADLE_VERSION=8.14.9
+ARG SBT_VERSION=1.13.2
+FROM maven:3.9.16 AS warmup-maven
+RUN echo maven warmup v1
+FROM gradle:8.14.9 AS warmup-gradle
+RUN echo gradle warmup v1
+FROM sbtscala/scala-sbt:1.13.2 AS warmup-sbt
+RUN echo sbt warmup v1
+FROM base-jdk AS base-builder
+ENV HOME=/home/nonroot
+FROM base-builder AS tool-maven
+RUN echo maven tool v1
+FROM base-builder AS tool-gradle
+RUN echo gradle tool v1
+FROM base-builder AS tool-sbt
+RUN echo sbt tool v1
+FROM tool-${BUILDER_TOOL}
+EOF
     echo "runtime" >gatling-runtime.Dockerfile
     echo "debug" >gatling-debug.Dockerfile
     echo "warmup" >resources/sbt-warmup.sh
+    echo "warmup" >resources/maven-warmup.sh
+    echo "warmup" >resources/gradle-warmup.sh
     echo "smoke" >tests/test_runtime_smoke.sh
     echo "sim" >tests/run_gatling_simulation.sh
     echo "sbt-fix" >tests/fixtures/sbt/build.sbt
@@ -122,12 +142,27 @@ run_detect "${repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "docs+caller pr" false '[]' false
 printf 'PASS: docs and caller workflow changes skip all image builds\n'
 
-# 2. gatling-sbt-builder.Dockerfile only -> only sbt (resolves base_jdk_version from tag).
+replace_line() {
+  local dir="$1"
+  local msg="$2"
+  local file="$3"
+  local old="$4"
+  local new="$5"
+  (
+    cd "${dir}"
+    sed "s|${old}|${new}|" "${file}" >"${file}.tmp"
+    mv "${file}.tmp" "${file}"
+    GIT_CONFIG_GLOBAL=/dev/null git add "${file}"
+    GIT_CONFIG_GLOBAL=/dev/null git commit -m "${msg}" >/dev/null
+  )
+}
+
+# 2. gatling-builder.Dockerfile sbt stage only -> only sbt (resolves base_jdk_version from tag).
 repo="${tmpdir}/r2"
 init_repo "${repo}"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${repo}" tag v0.7.0
 base="$(head_sha "${repo}")"
-commit_change "${repo}" "sbt only" gatling-sbt-builder.Dockerfile "sbt v2"
+replace_line "${repo}" "sbt only" gatling-builder.Dockerfile "sbt warmup v1" "sbt warmup v2"
 head="$(head_sha "${repo}")"
 run_detect "${repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "sbt only pr" false '["sbt"]' true
@@ -135,23 +170,41 @@ assert_eq "0.7.0" "$(get_out "${out}" base_jdk_version)" "sbt only pr: base_jdk_
 run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "sbt only main" false '["sbt"]' true
 assert_eq "0.7.0" "$(get_out "${out}" base_jdk_version)" "sbt only main: base_jdk_version"
-printf 'PASS: gatling-sbt-builder.Dockerfile triggers only sbt and resolves base_jdk_version\n'
+printf 'PASS: gatling-builder.Dockerfile sbt stage triggers only sbt and resolves base_jdk_version\n'
 
-# 3. gatling-maven-builder.Dockerfile only -> only maven.
+# 3. gatling-builder.Dockerfile maven stage only -> only maven.
 base="${head}"
-commit_change "${repo}" "maven only" gatling-maven-builder.Dockerfile "maven v2"
+replace_line "${repo}" "maven only" gatling-builder.Dockerfile "maven tool v1" "maven tool v2"
 head="$(head_sha "${repo}")"
 run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "maven only" false '["maven"]' true
-printf 'PASS: gatling-maven-builder.Dockerfile triggers only maven\n'
+printf 'PASS: gatling-builder.Dockerfile maven stage triggers only maven\n'
 
-# 4. gatling-gradle-builder.Dockerfile only -> only gradle.
+# 4. gatling-builder.Dockerfile gradle stage only -> only gradle.
 base="${head}"
-commit_change "${repo}" "gradle only" gatling-gradle-builder.Dockerfile "gradle v2"
+replace_line "${repo}" "gradle only" gatling-builder.Dockerfile "gradle warmup v1" "gradle warmup v2"
 head="$(head_sha "${repo}")"
 run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "gradle only" false '["gradle"]' true
-printf 'PASS: gatling-gradle-builder.Dockerfile triggers only gradle\n'
+printf 'PASS: gatling-builder.Dockerfile gradle stage triggers only gradle\n'
+
+# 4b. gatling-builder.Dockerfile shared base-builder -> all 3 gatling tools.
+base="${head}"
+replace_line "${repo}" "shared builder base" gatling-builder.Dockerfile "ENV HOME=/home/nonroot" "ENV HOME=/home/nonroot TZ=UTC"
+head="$(head_sha "${repo}")"
+run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
+assert_scope "${out}" "shared builder base" false '["sbt","maven","gradle"]' true
+printf 'PASS: gatling-builder.Dockerfile shared base-builder triggers all gatling tools\n'
+
+# 4c. Per-tool warmup scripts trigger only their own tool.
+for tool in sbt maven gradle; do
+  base="${head}"
+  commit_change "${repo}" "${tool} warmup script" "resources/${tool}-warmup.sh" "warmup v2"
+  head="$(head_sha "${repo}")"
+  run_detect "${repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
+  assert_scope "${out}" "${tool} warmup script" false "[\"${tool}\"]" true
+done
+printf 'PASS: per-tool warmup scripts trigger only their tool\n'
 
 # 5. java.Dockerfile -> jdk + all 3 gatling tools.
 base="${head}"
@@ -232,7 +285,7 @@ assert_eq "v0.7.0" "$(get_out "${out}" last_tag)" "v0.8.0 last_tag"
 assert_eq "v0.8.0" "$(get_out "${out}" release_tag)" "v0.8.0 release_tag"
 assert_eq "0.8.0" "$(get_out "${out}" release_version)" "v0.8.0 release_version"
 
-commit_change "${tags_repo}" "sbt only release" gatling-sbt-builder.Dockerfile "sbt v2"
+replace_line "${tags_repo}" "sbt only release" gatling-builder.Dockerfile "sbt warmup v1" "sbt warmup v2"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${tags_repo}" tag v0.9.0
 run_detect "${tags_repo}" "${out}" MODE=tag CURRENT_TAG=v0.9.0
 assert_scope "${out}" "tag v0.9.0" false '["sbt"]' true
@@ -243,7 +296,7 @@ GIT_CONFIG_GLOBAL=/dev/null git -C "${tags_repo}" tag v0.10.0
 run_detect "${tags_repo}" "${out}" MODE=tag CURRENT_TAG=v0.10.0
 assert_scope "${out}" "tag v0.10.0" true '["sbt","maven","gradle"]' true
 
-commit_change "${tags_repo}" "sbt only after java" gatling-sbt-builder.Dockerfile "sbt v3"
+replace_line "${tags_repo}" "sbt only after java" gatling-builder.Dockerfile "sbt warmup v2" "sbt warmup v3"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${tags_repo}" tag v0.11.0
 run_detect "${tags_repo}" "${out}" MODE=tag CURRENT_TAG=v0.11.0
 assert_scope "${out}" "tag v0.11.0" false '["sbt"]' true
@@ -266,7 +319,7 @@ printf 'PASS: dispatch and PR targeting release/* enable all scopes\n'
 notag_repo="${tmpdir}/notag"
 init_repo "${notag_repo}"
 base="$(head_sha "${notag_repo}")"
-commit_change "${notag_repo}" "sbt no tags" gatling-sbt-builder.Dockerfile "sbt v2"
+replace_line "${notag_repo}" "sbt no tags" gatling-builder.Dockerfile "sbt warmup v1" "sbt warmup v2"
 head="$(head_sha "${notag_repo}")"
 run_detect "${notag_repo}" "${out}" MODE=main BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "no tags fail-open jdk" true '["sbt"]' true
@@ -283,7 +336,7 @@ init_repo "${unrel_repo}"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${unrel_repo}" tag v0.7.0
 commit_change "${unrel_repo}" "unreleased java change" java.Dockerfile "java v2"
 base="$(head_sha "${unrel_repo}")"
-commit_change "${unrel_repo}" "sbt only after unreleased java" gatling-sbt-builder.Dockerfile "sbt v2"
+replace_line "${unrel_repo}" "sbt only after unreleased java" gatling-builder.Dockerfile "sbt warmup v1" "sbt warmup v2"
 head="$(head_sha "${unrel_repo}")"
 run_detect "${unrel_repo}" "${out}" MODE=pr BASE_SHA="${base}" HEAD_SHA="${head}"
 assert_scope "${out}" "unreleased java on main" true '["sbt"]' true
@@ -295,13 +348,13 @@ bp_repo="${tmpdir}/bp"
 init_repo "${bp_repo}"
 commit_change "${bp_repo}" "enable detect-scope" .github/scripts/detect-scope.sh "#!/usr/bin/env bash"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${bp_repo}" tag v0.10.0
-commit_change "${bp_repo}" "maven on main" gatling-maven-builder.Dockerfile "maven v2"
+replace_line "${bp_repo}" "maven on main" gatling-builder.Dockerfile "maven tool v1" "maven tool v2"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${bp_repo}" tag v0.11.0
 (
   cd "${bp_repo}"
   GIT_CONFIG_GLOBAL=/dev/null git checkout -b release/0.10 v0.10.0 >/dev/null 2>&1
 )
-commit_change "${bp_repo}" "gradle backport" gatling-gradle-builder.Dockerfile "gradle v2"
+replace_line "${bp_repo}" "gradle backport" gatling-builder.Dockerfile "gradle warmup v1" "gradle warmup v2"
 GIT_CONFIG_GLOBAL=/dev/null git -C "${bp_repo}" tag v0.10.1
 run_detect "${bp_repo}" "${out}" MODE=tag CURRENT_TAG=v0.10.1
 assert_eq "v0.10.0" "$(get_out "${out}" last_tag)" "backport v0.10.1 last_tag"

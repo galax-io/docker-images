@@ -43,8 +43,8 @@ printf 'PASS: repository passes check-inputs.sh\n'
 # 2. Rejects =latest default.
 d="${tmpdir}/latest"
 make_clean_repo "${d}"
-sed 's/^ARG BASE_VERSION$/ARG BASE_VERSION=latest/' "${d}/gatling-sbt-builder.Dockerfile" >"${d}/tmp"
-mv "${d}/tmp" "${d}/gatling-sbt-builder.Dockerfile"
+sed 's/^ARG BASE_VERSION$/ARG BASE_VERSION=latest/' "${d}/gatling-builder.Dockerfile" >"${d}/tmp"
+mv "${d}/tmp" "${d}/gatling-builder.Dockerfile"
 assert_fails_with "${d}" "latest" "rejects =latest default"
 
 # 3. Rejects unpinned FROM without digest.
@@ -100,8 +100,8 @@ assert_fails_with "${d}" "tests/fixtures/maven/pom.xml" "rejects fixture maven g
 d="${tmpdir}/non-numeric-chown"
 make_clean_repo "${d}"
 sed 's|--chown=65532:65532|--chown=nonroot:nonroot|' \
-  "${d}/gatling-sbt-builder.Dockerfile" >"${d}/tmp"
-mv "${d}/tmp" "${d}/gatling-sbt-builder.Dockerfile"
+  "${d}/gatling-builder.Dockerfile" >"${d}/tmp"
+mv "${d}/tmp" "${d}/gatling-builder.Dockerfile"
 assert_fails_with "${d}" "non-numeric --chown=nonroot:nonroot" "rejects non-numeric COPY --link --chown"
 
 # 11. SPDX header check.

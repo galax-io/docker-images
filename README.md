@@ -401,16 +401,16 @@ Configured in `.github/image-budgets.env` and enforced by `.github/scripts/verif
 
 | Image role | Max compressed size (MB) | Max layers | Min BuildKit cache hits |
 |---|---:|---:|---:|
-| `base-jdk` | 160 | 12 | 50% |
-| `gatling-maven-builder` | 260 | 20 | 50% |
-| `gatling-maven-runtime` | 260 | 22 | 50% |
-| `gatling-maven-debug` | 310 | 26 | 50% |
-| `gatling-gradle-builder` | 390 | 20 | 50% |
-| `gatling-gradle-runtime` | 390 | 22 | 50% |
-| `gatling-gradle-debug` | 440 | 26 | 50% |
-| `gatling-sbt-builder` | 750 | 22 | 50% |
-| `gatling-sbt-runtime` | 750 | 24 | 50% |
-| `gatling-sbt-debug` | 800 | 28 | 50% |
+| `base-jdk` | 125 | 12 | 50% |
+| `gatling-maven-builder` | 190 | 20 | 50% |
+| `gatling-maven-runtime` | 190 | 22 | 50% |
+| `gatling-maven-debug` | 215 | 26 | 50% |
+| `gatling-gradle-builder` | 325 | 20 | 50% |
+| `gatling-gradle-runtime` | 325 | 22 | 50% |
+| `gatling-gradle-debug` | 350 | 26 | 50% |
+| `gatling-sbt-builder` | 425 | 22 | 50% |
+| `gatling-sbt-runtime` | 425 | 24 | 50% |
+| `gatling-sbt-debug` | 450 | 28 | 50% |
 
 ---
 

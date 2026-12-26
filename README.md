@@ -114,13 +114,23 @@ When running any Gatling image with `--read-only` (Docker) or `readOnlyRootFiles
 |---|---|---|---|
 | All Gatling images | `/tmp` | JVM (`hsperfdata_*`, `java.io.tmpdir`), native libraries, build temp files | Empty at startup. In Docker, `--tmpfs /tmp` defaults to `noexec`, which breaks extracted native libraries (Netty `netty_tcnative`, Jansi, Gradle native); use `--tmpfs /tmp:rw,exec`. Kubernetes `emptyDir` allows `exec` by default. |
 | sbt (`gatling-sbt-*`) | `<project>/target`, `<project>/project/target` | Compiled classes, Zinc incremental cache, Gatling reports (`target/gatling`) | Mount writable project volume or dedicated output volumes. |
-| sbt (`gatling-sbt-*`) | `/home/nonroot/.sbt`, `/home/nonroot/.cache/coursier/v1` | `sbt.boot.lock`, sbt global state, Coursier lock files and new artifact downloads | Contains pre-warmed caches; mounting an empty volume directly hides them. Seed an `emptyDir` from the image via an init container or redirect with `SBT_OPTS` / `COURSIER_CACHE`. |
+| sbt (`gatling-sbt-*`) | `/home/nonroot/.sbt`, `/home/nonroot/.cache/coursier/v1` | `sbt.boot.lock`, sbt global state, Coursier lock files and new artifact downloads | Links into `/opt/sbt-cache`, which holds the pre-warmed caches; mounting an empty volume directly hides them. Seed an `emptyDir` from the image via an init container, or leave the caches read-only and give `sbt` a writable `HOME` (see below). |
 | Maven (`gatling-maven-*`) | `<project>/target` | Compiled classes, Gatling reports (`target/gatling`) | Mount writable project volume or dedicated output volume. |
 | Maven (`gatling-maven-*`) | `/home/nonroot/.m2` | Artifact downloads and metadata when dependencies are not already warmed | Contains pre-warmed `.m2` repo. Read-only works with `mvn -o` when all dependencies are cached; otherwise seed an `emptyDir` or set `-Dmaven.repo.local=<writable-path>`. |
 | Gradle (`gatling-gradle-*`) | `<project>/build`, `<project>/.gradle` | Compiled classes, project-level Gradle cache, Gatling reports (`build/reports/gatling`) | Mount writable project volume or dedicated output volumes. |
 | Gradle (`gatling-gradle-*`) | `/home/nonroot/.gradle` | Lock files, `caches/`, `native/`, and runtime metadata (written even with `--no-daemon`) | Contains pre-warmed Gradle cache; mounting an empty volume directly hides it. Seed an `emptyDir` from the image via an init container or set `GRADLE_USER_HOME` to a writable volume. |
 
 ---
+
+#### Sandboxes that close `/home`
+
+`/home/nonroot`, the working directory of the sbt images, has mode `1777`: a sandbox that runs the image under its own UID needs to write there, and the sticky bit keeps that user from removing the files of `65532`.
+
+The warmed sbt caches are in `/opt/sbt-cache`; `/home/nonroot/.sbt` and `/home/nonroot/.cache` link to them. `sbt` in these images is a wrapper over the sbt launcher script. It changes nothing while the cache can be written. When it cannot and `HOME` can (a read-only root filesystem, or a sandbox that allows `/opt` but not `/home`), the wrapper copies the caches into `HOME` once, about 400 MB, and points sbt at the copy. It does not need the image's environment variables, so it also works where a sandbox drops them.
+
+```bash
+docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp galaxioteam/gatling-sbt-builder:<java>-<version> sbt --version
+```
 
 ## How-to guides
 

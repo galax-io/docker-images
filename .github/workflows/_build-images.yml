@@ -90,6 +90,7 @@ jobs:
             tests/test_run_gatling_simulation.sh \
             tests/test_runtime_smoke_unit.sh \
             tests/test_sbt_warmup.sh \
+            tests/test_sbt_wrapper.sh \
             tests/test_verify_image.sh \
             scripts/*_test.sh \
             .githooks/*_test.sh; do

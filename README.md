@@ -37,8 +37,7 @@ This document is structured into four sections by reader need:
 |---|---|---|---|---|
 | Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.3.31`, `21-v0.3.31`, `17-0.3.31` |
 
-- Pull requests and plain pushes to `main` build and test changed images locally and publish nothing to Docker Hub. Only pushed `v*` tags publish changed images.
-
+- Only immutable release tags (`<java>-<version>`, `<java>-v<version>`) are published to Docker Hub; each release publishes only the images that changed in that release.
 - Supported `<java>` values for the Gatling image chain: `17`, `21`.
 - No `latest` tag is published for any image in this repository.
 - Image sizes and current release tags are listed on [Docker Hub (`galaxioteam`)](https://hub.docker.com/u/galaxioteam).

@@ -9,7 +9,9 @@ set -euo pipefail
 #   3. Every non-local `uses:` in workflows and composite actions is pinned to a 40-char commit SHA
 #   4. resources/sbt-warmup.sh default_templates_ref() does not fall back to `main` (uses a v* tag)
 #   5. .github/versions.env matches Dockerfile ARG defaults
-#   6. .github/workflows/_build-images.yml explicitly passes GALAXIO_CLI_VERSION and GALAXIO_CLI_CHECKSUM
+#   6. .github/workflows/_build-images.yml explicitly passes GALAXIO_CLI_VERSION, GALAXIO_CLI_CHECKSUM, and BUILDER_TOOL
+#   7. tests/fixtures/* toolchain and Gatling versions match .github/versions.env
+#   8. COPY/ADD --link instructions with --chown use numeric --chown=65532:65532 only
 #
 # Usage: check-inputs.sh [REPO_ROOT]
 
@@ -42,7 +44,7 @@ get_df_arg() {
 }
 
 check_dockerfiles() {
-  local df base_name stages ref alias_name line arg_val
+  local df base_name stages ref alias_name line arg_val chown_val upper_line
   local sha_re='@sha256:[0-9a-f]{64}$'
   local df_files=("${REPO_ROOT}"/*.Dockerfile)
 
@@ -56,6 +58,14 @@ check_dockerfiles() {
 
     stages=" "
     while IFS= read -r line; do
+      upper_line="$(tr '[:lower:]' '[:upper:]' <<<"${line}")"
+      if [[ "${upper_line}" =~ ^[[:space:]]*(COPY|ADD)[[:space:]].*--LINK ]] &&
+        [[ "${line}" =~ --[Cc][Hh][Oo][Ww][Nn]=([^[:space:]]+) ]]; then
+        chown_val="${BASH_REMATCH[1]}"
+        if [[ "${chown_val}" != "65532:65532" ]]; then
+          err "${base_name}: COPY/ADD --link uses --chown=${chown_val} (expected 65532:65532)"
+        fi
+      fi
       case "${line}" in
         ARG\ BASE=* | ARG\ JDK=*)
           arg_val="${line#*=}"
@@ -65,14 +75,15 @@ check_dockerfiles() {
           ;;
         FROM\ *)
           read -r _ ref _ <<<"${line}"
-          # Ignore --platform=... flag if present
           if [[ "${ref}" == --* ]]; then
             read -r _ _ ref _ <<<"${line}"
           fi
           alias_name="$(awk '{ for (i=1; i<=NF; i++) if (toupper($i)=="AS") { print $(i+1); exit } }' <<<"${line}")"
           if [[ "${stages}" == *" ${ref} "* ]]; then
             :
-          elif [[ "${ref}" =~ ^(jdk|warmup)-\$\{JAVA_VERSION\}$ ]]; then
+          elif [[ "${ref}" =~ ^(jdk|warmup|warmup-maven|warmup-gradle)-\$\{JAVA_VERSION\}$ ]]; then
+            :
+          elif [[ "${ref}" =~ ^tool-\$\{BUILDER_TOOL\}$ ]]; then
             :
           elif [[ "${ref}" =~ ^\$\{(BASE_REF|BUILDER_REF|RUNTIME_REF|RUNNER_IMAGE|BASE|JDK)\}$ ]]; then
             :
@@ -130,18 +141,16 @@ check_version_sync() {
   for pair in \
     "java.Dockerfile:GALAXIO_CLI_VERSION" \
     "java.Dockerfile:GALAXIO_CLI_CHECKSUM" \
-    "gatling-sbt-builder.Dockerfile:SBT_VERSION" \
-    "gatling-sbt-builder.Dockerfile:SCALA_VERSION" \
-    "gatling-sbt-builder.Dockerfile:SCALA_CHECKSUM" \
-    "gatling-sbt-builder.Dockerfile:PICATINNY_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GATLING_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GATLING_SBT_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GALAXIO_CLI_VERSION" \
-    "gatling-sbt-builder.Dockerfile:GALAXIO_CLI_CHECKSUM" \
-    "gatling-maven-builder.Dockerfile:MAVEN_VERSION" \
-    "gatling-maven-builder.Dockerfile:GATLING_VERSION" \
-    "gatling-gradle-builder.Dockerfile:GRADLE_VERSION" \
-    "gatling-gradle-builder.Dockerfile:GATLING_VERSION"; do
+    "gatling-builder.Dockerfile:SBT_VERSION" \
+    "gatling-builder.Dockerfile:SCALA_VERSION" \
+    "gatling-builder.Dockerfile:SCALA_CHECKSUM" \
+    "gatling-builder.Dockerfile:PICATINNY_VERSION" \
+    "gatling-builder.Dockerfile:GATLING_VERSION" \
+    "gatling-builder.Dockerfile:GATLING_SBT_VERSION" \
+    "gatling-builder.Dockerfile:GALAXIO_CLI_VERSION" \
+    "gatling-builder.Dockerfile:GALAXIO_CLI_CHECKSUM" \
+    "gatling-builder.Dockerfile:MAVEN_VERSION" \
+    "gatling-builder.Dockerfile:GRADLE_VERSION"; do
     file="${pair%%:*}"
     key="${pair#*:}"
     [[ -f "${REPO_ROOT}/${file}" ]] || continue
@@ -161,15 +170,50 @@ check_explicit_build_args() {
     err "missing .github/workflows/_build-images.yml"
     return
   }
-  local count_ver count_sum
+  local count_ver count_sum count_tool
   count_ver="$(grep -c 'GALAXIO_CLI_VERSION=' "${wf}" || true)"
   count_sum="$(grep -c 'GALAXIO_CLI_CHECKSUM=' "${wf}" || true)"
+  count_tool="$(grep -c 'echo "BUILDER_TOOL=\${TOOL}"' "${wf}" || true)"
   if [[ "${count_ver}" -lt 3 ]]; then
     err ".github/workflows/_build-images.yml: expected GALAXIO_CLI_VERSION passed explicitly in build-jdk, local base-jdk, and sbt tool args (found ${count_ver})"
   fi
   if [[ "${count_sum}" -lt 3 ]]; then
     err ".github/workflows/_build-images.yml: expected GALAXIO_CLI_CHECKSUM passed explicitly in build-jdk, local base-jdk, and sbt tool args (found ${count_sum})"
   fi
+  if [[ "${count_tool}" -lt 2 ]]; then
+    err ".github/workflows/_build-images.yml: expected BUILDER_TOOL=\${TOOL} passed explicitly in both build-gatling-chain and publish-gatling-chain (found ${count_tool})"
+  fi
+}
+
+check_fixture_version_sync() {
+  local env_file="${REPO_ROOT}/.github/versions.env"
+  [[ -f "${env_file}" ]] || {
+    err "missing .github/versions.env"
+    return
+  }
+
+  local sbt_ver scala_ver gatling_ver gatling_sbt_ver
+  sbt_ver="$(get_env_val "SBT_VERSION")"
+  scala_ver="$(get_env_val "SCALA_VERSION")"
+  gatling_ver="$(get_env_val "GATLING_VERSION")"
+  gatling_sbt_ver="$(get_env_val "GATLING_SBT_VERSION")"
+
+  local check file needle label
+  for check in \
+    "tests/fixtures/sbt/project/build.properties|sbt.version=${sbt_ver}|SBT_VERSION=${sbt_ver}" \
+    "tests/fixtures/sbt/build.sbt|scalaVersion := \"${scala_ver}\"|SCALA_VERSION=${scala_ver}" \
+    "tests/fixtures/sbt/build.sbt|\"gatling-charts-highcharts\" % \"${gatling_ver}\"|GATLING_VERSION=${gatling_ver}" \
+    "tests/fixtures/sbt/build.sbt|\"gatling-test-framework\" % \"${gatling_ver}\"|GATLING_VERSION=${gatling_ver}" \
+    "tests/fixtures/sbt/project/plugins.sbt|\"gatling-sbt\" % \"${gatling_sbt_ver}\"|GATLING_SBT_VERSION=${gatling_sbt_ver}" \
+    "tests/fixtures/maven/pom.xml|<gatling.version>${gatling_ver}</gatling.version>|GATLING_VERSION=${gatling_ver}" \
+    "tests/fixtures/gradle/build.gradle|gatling-charts-highcharts:${gatling_ver}|GATLING_VERSION=${gatling_ver}"; do
+    IFS='|' read -r file needle label <<<"${check}"
+    if [[ ! -f "${REPO_ROOT}/${file}" ]]; then
+      err "missing ${file}"
+    elif ! grep -qF -- "${needle}" "${REPO_ROOT}/${file}"; then
+      err "${file}: expected '${needle}' matching .github/versions.env (${label})"
+    fi
+  done
 }
 
 check_dockerfiles
@@ -177,6 +221,7 @@ check_action_pins
 check_warmup_ref
 check_version_sync
 check_explicit_build_args
+check_fixture_version_sync
 
 if [[ "${errors}" -gt 0 ]]; then
   printf 'check-inputs: %d error(s) found\n' "${errors}" >&2

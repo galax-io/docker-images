@@ -14,9 +14,9 @@
   a deliberate, announced breaking change (Principle VI).
 - The root of the chain is `java.Dockerfile`, built `FROM debian:bookworm-slim`; `galaxioteam/galaxio`
   is not a base of the images that run tests.
-- One Dockerfile per role: `java.Dockerfile`, `gatling-{sbt,maven,gradle}-builder.Dockerfile`,
-  `gatling-runtime.Dockerfile` and `gatling-debug.Dockerfile`; runtime and debug stay parameterized
-  over the builder, not copied per tool.
+- One Dockerfile per role: `java.Dockerfile`, `gatling-builder.Dockerfile`,
+  `gatling-runtime.Dockerfile` and `gatling-debug.Dockerfile`; builder, runtime and debug stay
+  parameterized over the tool or parent, not copied per tool.
 
 Rationale: downstream users and CI pull images by name and tag; each layer relies on what its parent
 installed (the JDK, `galaxio`, the build tool, the warmed caches).
@@ -25,7 +25,9 @@ installed (the JDK, `galaxio`, the build tool, the warmed caches).
 
 - The final stage of every image MUST end with `USER nonroot:nonroot`, where `nonroot` is UID/GID
   `65532`, created once in `java.Dockerfile`.
-- `COPY --link` MUST use the numeric `--chown=65532:65532`; a named user with `--link` MUST NOT be used.
+- Every `COPY --link` with `--chown` MUST use the numeric `--chown=65532:65532` (user-owned files
+  and warmed caches); a named user with `--link` MUST NOT be used (system binaries stay root-owned
+  without `--chown`).
 - A stage MAY switch to `USER root` only to install files and MUST switch back in the same stage.
 
 Rationale: `tests/test_runtime_smoke.sh` and `tests/test_integration.sh` assert UID `65532`; the README
@@ -35,7 +37,7 @@ tells users to run with dropped capabilities and no privilege escalation.
 
 - Every binary fetched over the network during a build or a CI job MUST be checked against a SHA-256
   before use: `galaxio-cli` with `GALAXIO_CLI_CHECKSUM` and `sha256sum -c` (`java.Dockerfile`,
-  `gatling-sbt-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` and `BUILDKIT_CHECKSUM_ARM64`
+  `gatling-builder.Dockerfile`), BuildKit with `BUILDKIT_CHECKSUM` and `BUILDKIT_CHECKSUM_ARM64`
   in `.github/versions.env`.
   Bumping a version MUST bump its checksum in the same change.
 - Tool versions (`GATLING_VERSION`, `GATLING_SBT_VERSION`, `SBT_VERSION`, `PICATINNY_VERSION`,
@@ -166,4 +168,4 @@ image or change the workflow.
 - An exception to a principle is recorded in the plan's Complexity Tracking with an owner and a
   removal date; an exception without both is a violation.
 
-**Version**: 6.1.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-25
+**Version**: 6.2.1 | **Ratified**: 2026-10-20 | **Last Amended**: 2026-12-26

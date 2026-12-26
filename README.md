@@ -66,9 +66,9 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 
 | Image (`Dockerfile`) | Build-time inputs (`ARG` defaults) | Runtime inputs | Baked-in tools and warmed caches | Runtime outputs |
 |---|---|---|---|---|
-| `galaxioteam/gatling-sbt-builder` (`gatling-sbt-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `SBT_VERSION=1.13.2`, `GATLING_VERSION=3.13.5`, `GATLING_SBT_VERSION=4.18.1`, `PICATINNY_VERSION=1.31.0`, `GALAXIO_CLI_VERSION=0.22.0`, `GALAXIO_CLI_CHECKSUM` | Mounted sbt project (`build.sbt`, `project/`, `src/`); optional `SBT_OPTS`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON` | `sbt` `1.13.2` (`/usr/share/sbt`, `/usr/local/bin/sbt`), Scala `2.13` (`/usr/share/scala`), `galaxio` `0.22.0`; warmed `/home/nonroot/.sbt` and `/home/nonroot/.cache/coursier/v1` (Gatling `3.13.5`, `gatling-sbt` `4.18.1`, `gatling-picatinny` `1.31.0`, Kafka/JDBC/AMQP template plugins) | Compiled classes under `<project>/target/` and `<project>/project/target/`; Gatling reports under `<project>/target/gatling/` |
-| `galaxioteam/gatling-maven-builder` (`gatling-maven-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `MAVEN_VERSION=3.9.16`, `GATLING_VERSION=3.13.5` | Mounted Maven project (`pom.xml`, `src/test/`); optional `MAVEN_OPTS`, `JAVA_OPTS_COMMON` | Apache Maven `3.9.16` (`/usr/share/maven`), `galaxio` `0.22.0`; warmed `/home/nonroot/.m2` (`gatling-charts-highcharts` `3.13.5`, `gatling-maven-plugin` `4.16.3`) | Compiled classes under `<project>/target/`; Gatling reports under `<project>/target/gatling/` |
-| `galaxioteam/gatling-gradle-builder` (`gatling-gradle-builder.Dockerfile`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `GRADLE_VERSION=8.14.9`, `GATLING_VERSION=3.13.5` | Mounted Gradle project (`build.gradle`, `settings.gradle`, `src/gatling/`); optional `GRADLE_OPTS`, `JAVA_OPTS_COMMON` | Gradle `8.14.9` (`/opt/gradle`), `galaxio` `0.22.0`; warmed `/home/nonroot/.gradle` (`io.gatling.gradle` `3.13.5.4`, `gatling-charts-highcharts` `3.13.5`) | Compiled classes under `<project>/build/`; project state under `<project>/.gradle/`; Gatling reports under `<project>/build/reports/gatling/` |
+| `galaxioteam/gatling-sbt-builder` (`gatling-builder.Dockerfile`, `BUILDER_TOOL=sbt`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `SBT_VERSION=1.13.2`, `GATLING_VERSION=3.13.5`, `GATLING_SBT_VERSION=4.18.1`, `PICATINNY_VERSION=1.31.0`, `GALAXIO_CLI_VERSION=0.22.0`, `GALAXIO_CLI_CHECKSUM` | Mounted sbt project (`build.sbt`, `project/`, `src/`); optional `SBT_OPTS`, `GATLING_JAVA_OPTS`, `JAVA_OPTS_COMMON` | `sbt` `1.13.2` (`/usr/share/sbt`, `/usr/local/bin/sbt`), Scala `2.13` (`/usr/share/scala`), `galaxio` `0.22.0`; warmed `/home/nonroot/.sbt` and `/home/nonroot/.cache/coursier/v1` (Gatling `3.13.5`, `gatling-sbt` `4.18.1`, `gatling-picatinny` `1.31.0`, Kafka/JDBC/AMQP template plugins) | Compiled classes under `<project>/target/` and `<project>/project/target/`; Gatling reports under `<project>/target/gatling/` |
+| `galaxioteam/gatling-maven-builder` (`gatling-builder.Dockerfile`, `BUILDER_TOOL=maven`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `MAVEN_VERSION=3.9.16`, `GATLING_VERSION=3.13.5` | Mounted Maven project (`pom.xml`, `src/test/`); optional `MAVEN_OPTS`, `JAVA_OPTS_COMMON` | Apache Maven `3.9.16` (`/usr/share/maven`), `galaxio` `0.22.0`; warmed `/home/nonroot/.m2` (`gatling-charts-highcharts` `3.13.5`, `gatling-maven-plugin` `4.16.3`) | Compiled classes under `<project>/target/`; Gatling reports under `<project>/target/gatling/` |
+| `galaxioteam/gatling-gradle-builder` (`gatling-builder.Dockerfile`, `BUILDER_TOOL=gradle`) | `JAVA_VERSION=21`, `BASE_VERSION` (required), `GRADLE_VERSION=8.14.9`, `GATLING_VERSION=3.13.5` | Mounted Gradle project (`build.gradle`, `settings.gradle`, `src/gatling/`); optional `GRADLE_OPTS`, `JAVA_OPTS_COMMON` | Gradle `8.14.9` (`/opt/gradle`), `galaxio` `0.22.0`; warmed `/home/nonroot/.gradle` (`io.gatling.gradle` `3.13.5.4`, `gatling-charts-highcharts` `3.13.5`) | Compiled classes under `<project>/build/`; project state under `<project>/.gradle/`; Gatling reports under `<project>/build/reports/gatling/` |
 
 #### Builder environment variables
 
@@ -78,7 +78,7 @@ All three builder images extend `galaxioteam/base-jdk:${JAVA_VERSION}-${BASE_VER
 | `gatling-maven-builder` | `HOME=/home/nonroot`, `MAVEN_HOME=/usr/share/maven`, `MAVEN_CONFIG=/home/nonroot/.m2`, `MAVEN_OPTS="-Djava.awt.headless=true -Dfile.encoding=UTF-8"` |
 | `gatling-gradle-builder` | `HOME=/home/nonroot`, `GRADLE_HOME=/opt/gradle`, `GRADLE_USER_HOME=/home/nonroot/.gradle`, `GRADLE_OPTS="-Djava.awt.headless=true -Dfile.encoding=UTF-8"` |
 
-#### `galaxio-cli` build arguments (`java.Dockerfile`, `gatling-sbt-builder.Dockerfile`)
+#### `galaxio-cli` build arguments (`java.Dockerfile`, `gatling-builder.Dockerfile`)
 
 | Argument | Default | Description |
 |---|---|---|
@@ -301,7 +301,8 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
    ```bash
    docker build \
      --platform linux/amd64 \
-     -f gatling-sbt-builder.Dockerfile \
+     -f gatling-builder.Dockerfile \
+     --build-arg BUILDER_TOOL=sbt \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
      -t galaxioteam/gatling-sbt-builder:21-local .
@@ -334,16 +335,17 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
 
 1. Open the release page `https://github.com/galax-io/galaxio-cli/releases/tag/v<VERSION>`.
 2. Download `checksums.txt` and copy the SHA-256 hash for `galaxio_<VERSION>_linux_amd64.tar.gz`.
-3. Pass both `GALAXIO_CLI_VERSION` and `GALAXIO_CLI_CHECKSUM` to `java.Dockerfile` (which supplies `/usr/local/bin/galaxio` to `base-jdk` and derived images) and `gatling-sbt-builder.Dockerfile` (which uses it during its warmup stage; a mismatch aborts the build at `sha256sum -c` before extraction):
+3. Pass both `GALAXIO_CLI_VERSION` and `GALAXIO_CLI_CHECKSUM` to `java.Dockerfile` (which supplies `/usr/local/bin/galaxio` to `base-jdk` and derived images) and `gatling-builder.Dockerfile` (which uses it during the sbt warmup stage; a mismatch aborts the build at `sha256sum -c` before extraction):
 
    ```bash
    docker build \
      --platform linux/amd64 \
+     --build-arg BUILDER_TOOL=sbt \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
      --build-arg GALAXIO_CLI_VERSION=0.22.0 \
      --build-arg GALAXIO_CLI_CHECKSUM=c0f3a1c2c21030406bef16a14933e1b176020f440a2b964b1332e0e79b268d92 \
-     -f gatling-sbt-builder.Dockerfile \
+     -f gatling-builder.Dockerfile \
      -t galaxioteam/gatling-sbt-builder:21-local .
    ```
 

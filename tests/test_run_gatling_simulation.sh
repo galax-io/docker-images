@@ -27,18 +27,38 @@ cat >"${WORK}/bin/docker" <<'EOF'
 set -euo pipefail
 [[ "$1" == run ]] || exit 0
 shift
+network_none=false
 while [[ "$1" == -* ]]; do
   case "$1" in
+    --network=none)
+      network_none=true
+      shift
+      ;;
+    --network)
+      [[ "${2:-}" == none ]] || {
+        echo "expected --network none" >&2
+        exit 91
+      }
+      network_none=true
+      shift 2
+      ;;
     -v)
       host="${2%%:*}"
       mount="${2#*:}"
-      [[ "${mount}" == *:ro ]] || { echo "the fixture is mounted writable" >&2; exit 90; }
+      [[ "${mount}" == *:ro ]] || {
+        echo "the fixture is mounted writable" >&2
+        exit 90
+      }
       mount="${mount%:ro}"
       shift 2
       ;;
     *) shift ;;
   esac
 done
+[[ "${network_none}" == true ]] || {
+  echo "missing --network=none" >&2
+  exit 91
+}
 printf '%s\n' "$1" >"${STUB_DIR}/image"
 shift
 exec /bin/bash -c "${@//"${mount}"/"${host}"}"
@@ -64,8 +84,8 @@ simulation() {
 }
 
 for case in 'sbt|sbt Gatling / testOnly computerdatabase.BasicSimulation' \
-  'maven|mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation' \
-  'gradle|gradle --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation'; do
+  'maven|mvn -o -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation' \
+  'gradle|gradle --offline --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation'; do
   tool="${case%%|*}"
   simulation success an/image:tag "${tool}" || fail "${tool}: a simulation that ran is a failure: $(cat "${WORK}/output")"
   [[ "$(cat "${WORK}/command")" == "${case#*|}" ]] || fail "${tool}: ran '$(cat "${WORK}/command")'"

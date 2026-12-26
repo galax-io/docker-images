@@ -41,15 +41,19 @@ else
 fi
 
 # Test 2: build tool reachable (auto-detect sbt / mvn / gradle)
+TOOL=""
 BUILD_TOOL_OK=false
 if docker run --rm "$IMAGE" "sbt --version" >/dev/null 2>&1; then
   pass "sbt reachable"
+  TOOL="sbt"
   BUILD_TOOL_OK=true
 elif docker run --rm "$IMAGE" "mvn --version" >/dev/null 2>&1; then
   pass "mvn reachable"
+  TOOL="maven"
   BUILD_TOOL_OK=true
 elif docker run --rm "$IMAGE" "gradle --version" >/dev/null 2>&1; then
   pass "gradle reachable"
+  TOOL="gradle"
   BUILD_TOOL_OK=true
 fi
 if ! $BUILD_TOOL_OK; then
@@ -70,6 +74,23 @@ if [[ -n "$EXPECTED_JAVA_VERSION" ]]; then
     pass "java version matches ${EXPECTED_JAVA_VERSION} (${JAVA_VER_LINE})"
   else
     fail "expected java major ${EXPECTED_JAVA_VERSION}, got: ${JAVA_VER_LINE}"
+  fi
+fi
+
+# Test 5: warmed cache directories are owned by 65532:65532
+case "${TOOL}" in
+  sbt) cache_dirs="/home/nonroot/.sbt /home/nonroot/.cache" ;;
+  maven) cache_dirs="/home/nonroot/.m2" ;;
+  gradle) cache_dirs="/home/nonroot/.gradle" ;;
+  *) cache_dirs="" ;;
+esac
+if [[ -n "${cache_dirs}" ]]; then
+  owners="$(docker run --rm "$IMAGE" "stat -c '%u:%g' ${cache_dirs}" || true)"
+  bad_owner="$(printf '%s\n' "${owners}" | grep -vx '65532:65532' || true)"
+  if [[ -n "${owners}" && -z "${bad_owner}" ]]; then
+    pass "cache directories owned by 65532:65532 (${cache_dirs})"
+  else
+    fail "expected 65532:65532 ownership for ${cache_dirs}, got: ${owners}"
   fi
 fi
 

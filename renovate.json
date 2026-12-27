@@ -1,0 +1,95 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": [
+    "custom.regex"
+  ],
+  "semanticCommitType": "chore",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        ".github/versions.env"
+      ],
+      "matchStrings": [
+        "GALAXIO_CLI_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "galax-io/galaxio-cli",
+      "packageNameTemplate": "https://github.com/galax-io/galaxio-cli",
+      "datasourceTemplate": "git-tags",
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        ".github/versions.env",
+        "gatling-builder.Dockerfile",
+        "README.md"
+      ],
+      "matchStrings": [
+        "PICATINNY_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "org.galaxio:gatling-picatinny_2.13",
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "The templates that warm the caches of the current Gatling; an older Gatling keeps its older templates.",
+      "managerFilePatterns": [
+        "resources/sbt-warmup.sh",
+        "tests/test_sbt_warmup.sh"
+      ],
+      "matchStrings": [
+        "templates-gatling/archive/refs/tags/(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "pinned to tag (?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "\\s\\*\\)\\s+printf '%s\\\\n' \"(?<currentValue>v\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "galax-io/templates-gatling",
+      "packageNameTemplate": "https://github.com/galax-io/templates-gatling",
+      "datasourceTemplate": "git-tags",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "The released images in the examples.",
+      "managerFilePatterns": [
+        "README.md"
+      ],
+      "matchStrings": [
+        "(?<depName>galaxioteam/gatling-(?:sbt|maven|gradle)-(?:builder|runtime|debug)):(?<currentValue>\\d+-\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The same tags without an image.",
+      "managerFilePatterns": [
+        "README.md"
+      ],
+      "matchStrings": [
+        "`(?<currentValue>\\d+-\\d+\\.\\d+\\.\\d+)`"
+      ],
+      "depNameTemplate": "galaxioteam/gatling-sbt-runtime",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The checksums of the release and the other places of its version.",
+      "matchPackageNames": [
+        "https://github.com/galax-io/galaxio-cli"
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          "bash .github/scripts/update-pins.sh"
+        ],
+        "fileFilters": [
+          ".github/versions.env",
+          "*.Dockerfile",
+          "README.md"
+        ],
+        "executionMode": "branch"
+      }
+    }
+  ]
+}

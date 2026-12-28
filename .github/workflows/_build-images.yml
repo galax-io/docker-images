@@ -87,6 +87,7 @@ jobs:
             tests/test_detect_scope.sh \
             tests/test_integration_commands.sh \
             tests/test_pull_request_build.sh \
+            tests/test_run_demo_simulations.sh \
             tests/test_run_gatling_simulation.sh \
             tests/test_runtime_smoke_unit.sh \
             tests/test_sbt_warmup.sh \
@@ -399,6 +400,24 @@ jobs:
           IMAGE: galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local
           TOOL: ${{ matrix.tool }}
         run: tests/run_gatling_simulation.sh "${IMAGE}" "${TOOL}"
+
+      - name: Checkout demo-repository
+        if: ${{ matrix.tool == 'sbt' && matrix.java-version == '17' && matrix.arch != 'arm64' && !inputs.push_images }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: galax-io/demo-repository
+          ref: main
+          path: demo
+          persist-credentials: false
+
+      - name: Run the simulations of demo-repository
+        if: ${{ matrix.tool == 'sbt' && matrix.java-version == '17' && matrix.arch != 'arm64' && !inputs.push_images }}
+        timeout-minutes: 20
+        env:
+          IMAGE: galaxioteam/gatling-${{ matrix.tool }}-runtime:${{ matrix.java-version }}-local
+        run: |
+          df -h /
+          tests/run_demo_simulations.sh "${IMAGE}" demo
 
       - name: Scan runtime with Trivy
         uses: ./.github/actions/scan-image

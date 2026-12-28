@@ -8,6 +8,7 @@ The hermetic suites are the test command of [`.ai-sdlc/verification.yaml`](.ai-s
 tests/test_runtime_smoke.sh <image>                                         # a runtime image: user, build tool, entrypoint
 tests/test_integration.sh <image> [image-type]                              # a pulled image of any role
 tests/run_gatling_simulation.sh <runtime image> <sbt|maven|gradle>          # a simulation of tests/fixtures/<tool>
+tests/run_demo_simulations.sh <sbt runtime image> <demo-repository checkout> # the HTTP simulations of demo-repository
 ```
 
 ## How to turn the commit hooks on

@@ -90,6 +90,35 @@
         ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "What the images carry reaches their users, so it is a reason for a release.",
+      "matchPackageNames": [
+        "https://github.com/galax-io/galaxio-cli",
+        "https://github.com/galax-io/templates-gatling",
+        "org.galaxio:**"
+      ],
+      "semanticCommitType": "fix"
+    },
+    {
+      "matchPackageNames": [
+        "https://github.com/galax-io/galaxio-cli",
+        "https://github.com/galax-io/templates-gatling",
+        "org.galaxio:**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "semanticCommitType": "feat"
+    },
+    {
+      "description": "Two releases of the images for one version of a library are avoided this way.",
+      "matchPackageNames": [
+        "org.galaxio:**"
+      ],
+      "prBodyNotes": [
+        "The templates with this version are released later and come to this pull request too: https://github.com/galax-io/templates-gatling/releases. Merge it after them to release the images once."
+      ]
     }
   ]
 }

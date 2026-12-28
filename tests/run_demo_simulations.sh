@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the HTTP simulations of galax-io/demo-repository in a gatling sbt runtime image, before its release: the library,
-# the plugins and the galaxio of the image work together. MixedLoad, one of them, uses every plugin.
+# Runs the HTTP simulations of galax-io/demo-repository in a gatling sbt runtime image, before its release: the JDK,
+# the sbt and the galaxio of the image run them and read the results. The library and plugin versions are those of
+# demo-repository, not of the image.
 # Usage: tests/run_demo_simulations.sh <image> <checkout of demo-repository>
 # Fails when a simulation did not run, a request failed, or galaxio could not read a run.
 

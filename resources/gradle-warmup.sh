@@ -60,4 +60,4 @@ JAVA
   cd "${workdir}"
   gradle --no-daemon gatlingClasses
 )
-rm -rf "${gradle_user_home}/daemon"
+rm -rf "${gradle_user_home}/daemon" "${gradle_user_home}/native"

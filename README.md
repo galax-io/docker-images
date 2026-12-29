@@ -22,14 +22,14 @@ This document is structured into four sections by reader need:
 |---|---|---|---|
 | `galaxioteam/base-jdk` | Base image for custom JVM tooling or local Gatling builder builds. | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
 | `galaxioteam/gatling-sbt-builder` | CI compile/build stage for Scala sbt Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
-| `galaxioteam/gatling-maven-builder` | CI compile/build stage for Java/Kotlin/Scala Maven Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-builder` | CI compile/build stage for Java/Kotlin/Scala Gradle Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-builder` | CI compile/build stage for Java/Kotlin/Scala Maven Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
+| `galaxioteam/gatling-gradle-builder` | CI compile/build stage for Java/Kotlin/Scala Gradle Gatling projects (no custom entrypoint). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
 | `galaxioteam/gatling-sbt-runtime` | Running Scala sbt Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
-| `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
+| `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
 | `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
-| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
+| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
 
 ### Tagging scheme
 
@@ -297,7 +297,7 @@ docker run --rm -it \
 
 ### How to build Gatling images locally
 
-Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across dependent images (see [Gatling builder images](#gatling-builder-images) and [Gatling runtime and debug images](#gatling-runtime-and-debug-images) for all build arguments). `base-jdk` and the `gatling-sbt-*` images are `linux/amd64` and `linux/arm64`; the Maven and Gradle images are `linux/amd64` only. The commands below build for `linux/amd64`; for the sbt chain `--platform linux/arm64` works too.
+Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across dependent images (see [Gatling builder images](#gatling-builder-images) and [Gatling runtime and debug images](#gatling-runtime-and-debug-images) for all build arguments). All images (`base-jdk` and the `gatling-{sbt,maven,gradle}-*` chains) are built and published for `linux/amd64` and `linux/arm64`. The commands below build for `linux/amd64`; pass `--platform linux/arm64` to build for arm64.
 
 1. Build `base-jdk`:
 

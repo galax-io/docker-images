@@ -46,6 +46,9 @@ on:
 # - build.yml: contents: read, packages: write, security-events: write, id-token: write, attestations: write + secrets: inherit
 # Only dedicated publish-* jobs attach `environment: production` and log into Docker Hub.
 
+env:
+  PUBLISH_PLATFORMS: linux/amd64,linux/arm64
+
 jobs:
   preflight:
     name: Preflight lint and script tests
@@ -191,11 +194,6 @@ jobs:
         java-version: ['17', '21']
         tool: ${{ fromJson(inputs.gatling_any && inputs.gatling_tools || '["sbt"]') }}
         arch: [amd64, arm64]
-        exclude:
-          - tool: maven
-            arch: arm64
-          - tool: gradle
-            arch: arm64
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,7 +232,7 @@ jobs:
           CACHE_REF: ${{ env.CACHE_REPOSITORY }}:base-jdk-${{ matrix.java-version }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           PUSH_IMAGE: 'false'
           CACHE_EXPORT: 'false'
-          DOCKER_LOAD: ${{ (!inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt') && 'true' || 'false' }}
+          DOCKER_LOAD: ${{ (!inputs.push_images && !inputs.cache_export && matrix.tool == fromJson(inputs.gatling_tools)[0]) && 'true' || 'false' }}
           OCI_LAYOUT_DIR: ${{ runner.temp }}/base-jdk-oci
           METRICS_FILE: ${{ runner.temp }}/base-jdk.metrics
           BUILD_ARGS: |
@@ -248,7 +246,7 @@ jobs:
         run: ./.github/scripts/buildkit-build.sh
 
       - name: Verify base-jdk UID and budgets (PR local chain)
-        if: ${{ (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        if: ${{ (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == fromJson(inputs.gatling_tools)[0] }}
         env:
           IMAGE_REF: galaxioteam/base-jdk:${{ matrix.java-version }}-local
           IMAGE_ROLE: base-jdk
@@ -257,7 +255,7 @@ jobs:
         run: ./.github/scripts/verify-image.sh
 
       - name: Scan base-jdk with Trivy (PR local chain)
-        if: ${{ (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        if: ${{ (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == fromJson(inputs.gatling_tools)[0] }}
         uses: ./.github/actions/scan-image
         with:
           image-ref: galaxioteam/base-jdk:${{ matrix.java-version }}-local
@@ -265,7 +263,7 @@ jobs:
           upload-sarif: ${{ env.UPLOAD_SARIF }}
 
       - name: Remove local base-jdk image (PR local chain)
-        if: ${{ always() && (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == 'sbt' }}
+        if: ${{ always() && (inputs.jdk || matrix.arch == 'arm64') && !inputs.push_images && !inputs.cache_export && matrix.tool == fromJson(inputs.gatling_tools)[0] }}
         run: docker rmi -f "galaxioteam/base-jdk:${{ matrix.java-version }}-local" >/dev/null 2>&1 || true
 
       - name: Prepare tool build args
@@ -529,7 +527,7 @@ jobs:
           export DOCKERFILE_PATH="java.Dockerfile"
           export CACHE_REF="${CACHE_REPOSITORY}:base-jdk-${JAVA_VERSION}"
           export PUSH_IMAGE="true"
-          export PLATFORMS="linux/amd64,linux/arm64"
+          export PLATFORMS="${PUBLISH_PLATFORMS}"
           export CACHE_EXPORT="false"
           export METADATA_FILE="${meta_file}"
           export BUILD_ARGS=$'JAVA_VERSION='"${JAVA_VERSION}"$'\nGALAXIO_CLI_VERSION='"${GALAXIO_CLI_VERSION}"$'\nGALAXIO_CLI_CHECKSUM='"${GALAXIO_CLI_CHECKSUM}"$'\nGALAXIO_CLI_CHECKSUM_ARM64='"${GALAXIO_CLI_CHECKSUM_ARM64}"$'\nIMAGE_REVISION='"${IMAGE_REVISION}"$'\nIMAGE_CREATED='"${IMAGE_CREATED}"
@@ -571,7 +569,6 @@ jobs:
           echo "IMAGE_CREATED=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >>"${GITHUB_ENV}"
 
       - name: Set up QEMU for the arm64 layers
-        if: ${{ matrix.tool == 'sbt' }}
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
@@ -643,9 +640,7 @@ jobs:
           } >"${RUNNER_TEMP}/tool-build-args.txt"
           builder_args="$(cat "${RUNNER_TEMP}/tool-build-args.txt")"
 
-          if [[ "${TOOL}" == "sbt" ]]; then
-            export PLATFORMS="linux/amd64,linux/arm64"
-          fi
+          export PLATFORMS="${PUBLISH_PLATFORMS}"
 
           builder_meta="${RUNNER_TEMP}/builder.metadata.json"
           IMAGE_NAME="galaxioteam/gatling-${TOOL}-builder" \

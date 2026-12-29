@@ -29,4 +29,4 @@ ARG BUILDER_TOOL
 ENV BUILDER_TOOL=${BUILDER_TOOL}
 
 ENTRYPOINT ["/bin/bash", "-c"]
-CMD ["echo \"Run: docker run <image> -c '<build-tool> gatling:test'\""]
+CMD ["echo \"Run: docker run <image> '<command>' (e.g. 'sbt Gatling/test', 'mvn gatling:test', 'gradle gatlingRun')\""]

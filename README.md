@@ -27,9 +27,9 @@ This document is structured into four sections by reader need:
 | `galaxioteam/gatling-sbt-runtime` | Running Scala sbt Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
 | `galaxioteam/gatling-maven-runtime` | Running Maven Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
 | `galaxioteam/gatling-gradle-runtime` | Running Gradle Gatling simulations via a shell command string (`ENTRYPOINT ["/bin/bash", "-c"]`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
-| `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
-| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
-| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`curl`, `git`, `jq`, `nc`, `ps` added). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-sbt-debug` | Ad-hoc inspection of sbt Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64`, `linux/arm64` |
+| `galaxioteam/gatling-maven-debug` | Ad-hoc inspection of Maven Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
+| `galaxioteam/gatling-gradle-debug` | Ad-hoc inspection of Gradle Gatling containers (`git`, `jq`, `nc`, `ps` added; `curl` from `base-jdk`). | `<java>-<version>`, `<java>-v<version>` | `linux/amd64` |
 
 ### Tagging scheme
 
@@ -103,7 +103,7 @@ Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the 
 Built from `gatling-debug.Dockerfile` on top of the matching `gatling-{sbt,maven,gradle}-runtime` image.
 
 - **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (required)
-- **Added utilities:** `curl`, `git`, `jq`, `nc` (`netcat` symlink), `ps` (`procps`) copied with their shared libraries; `git` is already in the sbt images
+- **Added utilities:** `git`, `jq`, `nc` (`netcat` symlink), `ps` (`procps`) copied with their shared libraries (`curl` is already in `base-jdk`; `git` is already in the sbt images)
 - **Inherited state:** identical `ENTRYPOINT ["/bin/bash", "-c"]`, `CMD`, `USER nonroot:nonroot` (`65532:65532`), and warmed caches from the parent runtime image
 
 ### Writable paths for read-only root filesystems
@@ -439,7 +439,7 @@ Splitting the chain into **builder**, **runtime**, and **debug** lets consumers 
 
 - **Builder** images have no custom entrypoint and fit CI pipelines or multi-stage Dockerfiles that invoke `sbt`, `mvn`, or `gradle` directly.
 - **Runtime** images provide a uniform shell-command entrypoint for standalone containers and Kubernetes Jobs/Pods without shipping diagnostic binaries.
-- **Debug** images layer `curl`, `git`, `jq`, `nc`, and `ps` on top of the exact runtime image so inspection environments match production dependencies without inflating runtime images.
+- **Debug** images layer `git`, `jq`, `nc`, and `ps` on top of the exact runtime image (`curl` is already in `base-jdk`) so inspection environments match production dependencies without inflating runtime images.
 
 ### Why the unscoped `gatling-runtime` and `gatling-debug` repositories were replaced
 

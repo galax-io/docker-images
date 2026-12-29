@@ -5,6 +5,8 @@
 # - build.yml pushes images only on v* tags and serializes releases with concurrency
 # - _build-images.yml uses GHCR cache, never galaxioteam/buildkit-cache, and guards Docker Hub login/push
 # - _build-images.yml builds, tests and publishes the Gatling chain, and nothing names the removed agent images
+# - gatling-runtime.Dockerfile CMD hint runs cleanly without -c and shows sbt, mvn and gradle examples
+# - gatling-debug.Dockerfile copies /debug-root/usr/ as root, collects git-remote-http libs, omits curl, and verifies templates, ownership and helpers
 
 set -euo pipefail
 
@@ -143,3 +145,27 @@ case "${rc}" in
   *) fail "git grep did not run in ${REPO_ROOT} (exit code ${rc})" ;;
 esac
 printf 'PASS: nothing in the repository names the removed agent images\n'
+
+runtime_cmd_json="$(awk '/^CMD \[/{sub(/^CMD /,""); print; exit}' "${REPO_ROOT}/gatling-runtime.Dockerfile")"
+[[ -n "${runtime_cmd_json}" ]] || fail "gatling-runtime.Dockerfile must declare a JSON-array CMD"
+runtime_cmd="$(jq -er '.[0]' <<<"${runtime_cmd_json}")"
+runtime_cmd_out="$(/bin/bash -c "${runtime_cmd}")" || fail "gatling-runtime.Dockerfile CMD must exit 0"
+[[ -n "${runtime_cmd_out}" ]] || fail "gatling-runtime.Dockerfile CMD must print a usage hint"
+[[ "${runtime_cmd_out}" != *" -c "* ]] || fail "gatling-runtime.Dockerfile CMD hint must not pass redundant -c"
+for tool_hint in "sbt" "mvn" "gradle"; do
+  [[ "${runtime_cmd_out}" == *"${tool_hint}"* ]] || fail "gatling-runtime.Dockerfile CMD hint must mention ${tool_hint}"
+done
+printf 'PASS: gatling-runtime.Dockerfile CMD runs cleanly without -c and mentions sbt, mvn, gradle\n'
+
+assert_not_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "--chown" "gatling-debug.Dockerfile must keep system binaries root-owned"
+assert_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "cp -a /usr/share/git-core /debug-root/usr/share/git-core" "gatling-debug.Dockerfile must stage /usr/share/git-core"
+assert_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "COPY --from=debug-tools --link /debug-root/usr/ /usr/" "gatling-debug.Dockerfile must copy the full /debug-root/usr/ tree"
+assert_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "git-remote-http" "gatling-debug.Dockerfile must collect shared libraries for git-remote-http"
+assert_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "git-remote-https" "gatling-debug.Dockerfile must verify git-remote-https"
+assert_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "stat -c '%u:%g'" "gatling-debug.Dockerfile must verify root ownership in the final image"
+assert_contains "${REPO_ROOT}/gatling-debug.Dockerfile" "/usr/share/git-core/templates" "gatling-debug.Dockerfile must verify /usr/share/git-core/templates"
+debug_tools_stage="$(awk '/AS debug-tools$/{flag=1} /^FROM \$\{RUNTIME_REF\}/{flag=0} flag' "${REPO_ROOT}/gatling-debug.Dockerfile")"
+if grep -qF -- "curl" <<<"${debug_tools_stage}"; then
+  fail "gatling-debug.Dockerfile debug-tools stage must not install or copy curl"
+fi
+printf 'PASS: gatling-debug.Dockerfile copies full /usr tree as root, collects git-remote-http libs, omits curl, and verifies runtime contracts\n'

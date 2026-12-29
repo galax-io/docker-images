@@ -27,7 +27,8 @@
         "README.md"
       ],
       "matchStrings": [
-        "PICATINNY_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "PICATINNY_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "`gatling-picatinny` `(?<currentValue>\\d+\\.\\d+\\.\\d+)`"
       ],
       "depNameTemplate": "org.galaxio:gatling-picatinny_2.13",
       "datasourceTemplate": "maven"

@@ -38,10 +38,12 @@
       "description": "The templates that warm the caches of the current Gatling; an older Gatling keeps its older templates.",
       "managerFilePatterns": [
         "resources/sbt-warmup.sh",
-        "tests/test_sbt_warmup.sh"
+        "tests/test_sbt_warmup.sh",
+        "README.md"
       ],
       "matchStrings": [
         "templates-gatling/archive/refs/tags/(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "`galax-io/templates-gatling` `(?<currentValue>v\\d+\\.\\d+\\.\\d+)`",
         "pinned to tag (?<currentValue>v\\d+\\.\\d+\\.\\d+)",
         "\\s\\*\\)\\s+printf '%s\\\\n' \"(?<currentValue>v\\d+\\.\\d+\\.\\d+)\""
       ],

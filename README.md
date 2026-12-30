@@ -35,7 +35,7 @@ This document is structured into four sections by reader need:
 
 | Channel | Image group | Tags | Mutability | Example |
 |---|---|---|---|---|
-| Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.11.0`, `17-0.11.0` |
+| Release | `base-jdk`, `gatling-{sbt,maven,gradle}-{builder,runtime,debug}` | `<java>-<version>`, `<java>-v<version>` | Immutable | `21-0.12.0`, `17-0.12.0` |
 
 - Only immutable release tags (`<java>-<version>`, `<java>-v<version>`) are published to Docker Hub; each release publishes only the images that changed in that release.
 - Supported `<java>` values for the Gatling image chain: `17`, `21`.
@@ -136,18 +136,18 @@ docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp galaxioteam/gat
 
 ### How to run a Gatling simulation with sbt, Maven, or Gradle
 
-Pin an immutable `<java>-<version>` release tag (such as `21-0.11.0`) in CI and production. Because runtime images use `ENTRYPOINT ["/bin/bash", "-c"]`, pass the entire shell command as a single quoted string—do not prefix it with `-c` or `bash -c`.
+Pin an immutable `<java>-<version>` release tag (such as `21-0.12.0`) in CI and production. Because runtime images use `ENTRYPOINT ["/bin/bash", "-c"]`, pass the entire shell command as a single quoted string—do not prefix it with `-c` or `bash -c`.
 
 Ensure the mounted project directory (or its output directory) is writable by UID/GID `65532`.
 
 #### Run an sbt project
 
 ```bash
-docker pull galaxioteam/gatling-sbt-runtime:21-0.11.0
+docker pull galaxioteam/gatling-sbt-runtime:21-0.12.0
 
 docker run --rm \
   -v "$(pwd):/project" \
-  galaxioteam/gatling-sbt-runtime:21-0.11.0 \
+  galaxioteam/gatling-sbt-runtime:21-0.12.0 \
   'cd /project && sbt "Gatling / testOnly computerdatabase.BasicSimulation"'
 ```
 
@@ -156,22 +156,22 @@ The image does not carry `kafka-streams`. A Kafka project created from `template
 #### Run a Maven project
 
 ```bash
-docker pull galaxioteam/gatling-maven-runtime:21-0.11.0
+docker pull galaxioteam/gatling-maven-runtime:21-0.12.0
 
 docker run --rm \
   -v "$(pwd):/project" \
-  galaxioteam/gatling-maven-runtime:21-0.11.0 \
+  galaxioteam/gatling-maven-runtime:21-0.12.0 \
   'cd /project && mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation'
 ```
 
 #### Run a Gradle project
 
 ```bash
-docker pull galaxioteam/gatling-gradle-runtime:21-0.11.0
+docker pull galaxioteam/gatling-gradle-runtime:21-0.12.0
 
 docker run --rm \
   -v "$(pwd):/project" \
-  galaxioteam/gatling-gradle-runtime:21-0.11.0 \
+  galaxioteam/gatling-gradle-runtime:21-0.12.0 \
   'cd /project && gradle --no-daemon gatlingRun -Dgatling.simulationClass=computerdatabase.BasicSimulation'
 ```
 
@@ -180,7 +180,7 @@ docker run --rm \
 To run without host bind mounts, derive an image from the matching runtime image and copy your project owned by `65532:65532`:
 
 ```dockerfile
-FROM galaxioteam/gatling-maven-runtime:21-0.11.0
+FROM galaxioteam/gatling-maven-runtime:21-0.12.0
 WORKDIR /home/nonroot/project
 COPY --chown=65532:65532 . /home/nonroot/project
 CMD ["mvn -q gatling:test -Dgatling.simulationClass=computerdatabase.BasicSimulation"]
@@ -201,13 +201,13 @@ Builder images (`galaxioteam/gatling-{sbt,maven,gradle}-builder`) define no cust
 docker run --rm \
   -v "$(pwd):/project" \
   -w /project \
-  galaxioteam/gatling-sbt-builder:21-0.11.0 \
+  galaxioteam/gatling-sbt-builder:21-0.12.0 \
   sbt "Gatling / compile"
 ```
 
 ### How to run Gatling in Kubernetes with a hardened `PodSpec`
 
-The manifest below runs `galaxioteam/gatling-sbt-runtime:21-0.11.0` as non-root UID `65532`, with a read-only root filesystem, all Linux capabilities dropped, privilege escalation disabled, and the `RuntimeDefault` seccomp profile. An init container copies the image's pre-warmed sbt and Coursier caches into writable `emptyDir` volumes so they stay available under `readOnlyRootFilesystem: true`.
+The manifest below runs `galaxioteam/gatling-sbt-runtime:21-0.12.0` as non-root UID `65532`, with a read-only root filesystem, all Linux capabilities dropped, privilege escalation disabled, and the `RuntimeDefault` seccomp profile. An init container copies the image's pre-warmed sbt and Coursier caches into writable `emptyDir` volumes so they stay available under `readOnlyRootFilesystem: true`.
 
 For Maven or Gradle cache and build output paths, see [Writable paths for read-only root filesystems](#writable-paths-for-read-only-root-filesystems).
 
@@ -227,7 +227,7 @@ spec:
       type: RuntimeDefault
   initContainers:
     - name: seed-caches
-      image: galaxioteam/gatling-sbt-runtime:21-0.11.0
+      image: galaxioteam/gatling-sbt-runtime:21-0.12.0
       args:
         - "cp -a /home/nonroot/.sbt/. /seed/sbt/ && cp -a /home/nonroot/.cache/. /seed/cache/"
       securityContext:
@@ -243,7 +243,7 @@ spec:
           mountPath: /seed/cache
   containers:
     - name: gatling
-      image: galaxioteam/gatling-sbt-runtime:21-0.11.0
+      image: galaxioteam/gatling-sbt-runtime:21-0.12.0
       args:
         - 'cd /project && sbt "Gatling / testOnly computerdatabase.BasicSimulation"'
       securityContext:
@@ -291,7 +291,7 @@ Swap `gatling-<tool>-runtime` for the matching `gatling-<tool>-debug` image when
 ```bash
 docker run --rm -it \
   -v "$(pwd):/project" \
-  galaxioteam/gatling-maven-debug:21-0.11.0 \
+  galaxioteam/gatling-maven-debug:21-0.12.0 \
   'cd /project && curl -fsSI https://example.com && exec bash'
 ```
 
@@ -372,7 +372,7 @@ Each published digest is keyless-signed with `cosign` (GitHub Actions OIDC), att
 
 ### Verify a published image
 
-Replace `<image>:<tag>` with a published release tag from `v0.8.0` or later (for example `galaxioteam/gatling-maven-runtime:21-0.11.0`):
+Replace `<image>:<tag>` with a published release tag from `v0.8.0` or later (for example `galaxioteam/gatling-maven-runtime:21-0.12.0`):
 
 ```bash
 # 1. Verify keyless cosign signature

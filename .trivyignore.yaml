@@ -90,6 +90,12 @@ vulnerabilities:
   - id: CVE-2026-91777
     expired_at: 2027-01-25
     statement: "com.fasterxml.jackson.core:jackson-databind 2.18.3 cached by pinned Gatling 3.13.5; remove on Gatling upgrade."
+  - id: GHSA-x524-jrqf-vwq6
+    expired_at: 2027-01-25
+    statement: "CRITICAL: com.aayushatharva.brotli4j:brotli4j 1.18.0 (and native-*) cached by pinned Gatling 3.13.5 (CVE-2026-111497, fixed in 1.24.0); remove on Gatling upgrade."
+  - id: CVE-2026-111497
+    expired_at: 2027-01-25
+    statement: "CRITICAL: com.aayushatharva.brotli4j:brotli4j 1.18.0 (and native-*) cached by pinned Gatling 3.13.5 (alias of GHSA-x524-jrqf-vwq6, fixed in 1.24.0); remove on Gatling upgrade."
 
   # Group 3: Additional JARs cached by pinned Gatling 3.13.5 / sbt 1.13.2 / Kafka warmup template.
   - id: CVE-2026-106451

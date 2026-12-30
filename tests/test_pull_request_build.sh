@@ -7,6 +7,7 @@
 # - _build-images.yml builds, tests and publishes the Gatling chain, and nothing names the removed agent images
 # - gatling-runtime.Dockerfile CMD hint runs cleanly without -c and shows sbt, mvn and gradle examples
 # - gatling-debug.Dockerfile copies /debug-root/usr/ as root, collects git-remote-http libs, omits curl, and verifies templates, ownership and helpers
+# - _build-images.yml and README.md cover linux/amd64 and linux/arm64 for every tool (sbt, maven, gradle)
 
 set -euo pipefail
 
@@ -112,6 +113,12 @@ assert_job_has() { # job, text
   grep -qF -- "$2" <<<"$(job_of "$1")" || fail "_build-images.yml: expected '$2' in the job $1 of the Gatling chain"
 }
 
+assert_job_lacks() { # job, text, msg
+  if grep -qF -- "$2" <<<"$(job_of "$1")"; then
+    fail "$3"
+  fi
+}
+
 for job in build-jdk build-gatling-chain publish-jdk publish-gatling-chain; do
   assert_job_has "${job}" "  ${job}:"
   assert_job_has "${job}" "java-version: ['17', '21']"
@@ -169,3 +176,42 @@ if grep -qF -- "curl" <<<"${debug_tools_stage}"; then
   fail "gatling-debug.Dockerfile debug-tools stage must not install or copy curl"
 fi
 printf 'PASS: gatling-debug.Dockerfile copies full /usr tree as root, collects git-remote-http libs, omits curl, and verifies runtime contracts\n'
+
+assert_contains "${REUSABLE_WORKFLOW}" "PUBLISH_PLATFORMS: linux/amd64,linux/arm64" "_build-images.yml must define PUBLISH_PLATFORMS: linux/amd64,linux/arm64"
+assert_job_has build-gatling-chain "arch: [amd64, arm64]"
+assert_job_has build-gatling-chain "matrix.tool == fromJson(inputs.gatling_tools)[0]"
+assert_job_lacks build-gatling-chain "!inputs.cache_export && matrix.tool == 'sbt'" "_build-images.yml: build-gatling-chain must not restrict local base-jdk verification to sbt"
+bad_exclude="$(awk '
+  /^        exclude:/ { in_exclude = 1; next }
+  in_exclude && /^      [^ ]/ { in_exclude = 0 }
+  in_exclude && /^        [^ -]/ { in_exclude = 0 }
+  in_exclude && /(arm64|maven|gradle)/ { bad++ }
+  END { print bad + 0 }
+' <<<"$(job_of build-gatling-chain)")"
+[[ "${bad_exclude}" -eq 0 ]] || fail "_build-images.yml: build-gatling-chain must not exclude maven, gradle, or arm64"
+assert_job_has publish-jdk 'export PLATFORMS="${PUBLISH_PLATFORMS}"'
+assert_job_has publish-gatling-chain 'export PLATFORMS="${PUBLISH_PLATFORMS}"'
+assert_job_lacks publish-gatling-chain "matrix.tool == 'sbt'" "_build-images.yml: publish-gatling-chain must not restrict QEMU setup to sbt"
+assert_job_lacks publish-gatling-chain 'TOOL}" == "sbt"' "_build-images.yml: publish-gatling-chain must not restrict PLATFORMS to sbt"
+qemu_step_state="$(awk '
+  function flush() {
+    if (seen_qemu) {
+      found = 1
+      if (has_if) guarded++
+    }
+    seen_qemu = 0; has_if = 0
+  }
+  /^      - / { flush() }
+  /uses: docker\/setup-qemu-action@/ { seen_qemu = 1 }
+  /^        if:/ { has_if = 1 }
+  END { flush(); printf "%d %d\n", found + 0, guarded + 0 }
+' <<<"$(job_of publish-gatling-chain)")"
+[[ "${qemu_step_state}" == "1 0" ]] || fail "_build-images.yml: publish-gatling-chain must run docker/setup-qemu-action unconditionally (got found/guarded: ${qemu_step_state})"
+for warmup_stage in warmup-maven-17 warmup-maven-21 warmup-maven warmup-gradle-17 warmup-gradle-21 warmup-gradle warmup-sbt; do
+  grep -qE "^FROM --platform=\\\$BUILDPLATFORM .* AS ${warmup_stage}\$" "${REPO_ROOT}/gatling-builder.Dockerfile" || fail "gatling-builder.Dockerfile: ${warmup_stage} must run on --platform=\$BUILDPLATFORM"
+done
+assert_contains "${REPO_ROOT}/resources/gradle-warmup.sh" 'rm -rf "${gradle_user_home}/daemon" "${gradle_user_home}/native"' "resources/gradle-warmup.sh must remove native caches before copying to target platform"
+if grep -nE '^\| `galaxioteam/.*\| `linux/amd64` \|$' "${REPO_ROOT}/README.md"; then
+  fail "README.md catalog must list linux/arm64 alongside linux/amd64 for every published image"
+fi
+printf 'PASS: _build-images.yml, gatling-builder.Dockerfile, gradle-warmup.sh, and README.md cover linux/amd64 and linux/arm64 for sbt, maven, and gradle\n'

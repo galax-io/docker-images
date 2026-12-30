@@ -21,10 +21,10 @@ ARG GALAXIO_CLI_VERSION=0.26.0
 ARG GALAXIO_CLI_CHECKSUM=7414344b5b79f894ef9544da1939aebdf4500c4b3ceb5c986d8058108c5206a6
 ARG GALAXIO_CLI_CHECKSUM_ARM64=d31b4c81c44f009f81bbc514843c3ace9a98c7cea8282e0202ca3dd1e5962a41
 
-# Maven warmup stage
-FROM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS warmup-maven-17
-FROM maven:3.9.16-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS warmup-maven-21
-FROM warmup-maven-${JAVA_VERSION} AS warmup-maven
+# Maven warmup stage: caches are JVM artifacts, so it runs on the build platform rather than under emulation.
+FROM --platform=$BUILDPLATFORM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS warmup-maven-17
+FROM --platform=$BUILDPLATFORM maven:3.9.16-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS warmup-maven-21
+FROM --platform=$BUILDPLATFORM warmup-maven-${JAVA_VERSION} AS warmup-maven
 
 ARG GATLING_VERSION
 
@@ -37,10 +37,10 @@ ENV MAVEN_OPTS="-Djava.awt.headless=true -Dfile.encoding=UTF-8" \
 COPY --chmod=0755 resources/maven-warmup.sh /root/maven-warmup.sh
 RUN /root/maven-warmup.sh "${GATLING_VERSION}" && rm -f /root/maven-warmup.sh
 
-# Gradle warmup stage
-FROM gradle:8.14.9-jdk17@sha256:0da1c6e88b4ecd8bb23aeb8969dff86067e20370e7a8c6cf8dcd1d005d077401 AS warmup-gradle-17
-FROM gradle:8.14.9-jdk21@sha256:443da3d1fae2b4da2f4ca1e2de1d232bed1efa8180a4d6788a32ce966d38f4b9 AS warmup-gradle-21
-FROM warmup-gradle-${JAVA_VERSION} AS warmup-gradle
+# Gradle warmup stage: caches are JVM artifacts, so it runs on the build platform rather than under emulation.
+FROM --platform=$BUILDPLATFORM gradle:8.14.9-jdk17@sha256:0da1c6e88b4ecd8bb23aeb8969dff86067e20370e7a8c6cf8dcd1d005d077401 AS warmup-gradle-17
+FROM --platform=$BUILDPLATFORM gradle:8.14.9-jdk21@sha256:443da3d1fae2b4da2f4ca1e2de1d232bed1efa8180a4d6788a32ce966d38f4b9 AS warmup-gradle-21
+FROM --platform=$BUILDPLATFORM warmup-gradle-${JAVA_VERSION} AS warmup-gradle
 
 ARG GATLING_VERSION
 

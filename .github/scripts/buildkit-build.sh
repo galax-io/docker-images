@@ -17,6 +17,17 @@ OUTPUT_FLAGS="${OUTPUT_FLAGS:-oci-mediatypes=true,name-canonical=true,push=${PUS
 BUILDKIT_ADDR="${BUILDKIT_ADDR:-tcp://127.0.0.1:1234}"
 BUILDKITD_BIN="${BUILDKITD_BIN:-/usr/local/bin/buildkitd}"
 BUILDKITD_USE_SUDO="${BUILDKITD_USE_SUDO:-auto}"
+BUILDCTL_MAX_ATTEMPTS="${BUILDCTL_MAX_ATTEMPTS:-3}"
+BUILDCTL_RETRY_DELAY="${BUILDCTL_RETRY_DELAY:-5}"
+
+if ! [[ "${BUILDCTL_MAX_ATTEMPTS}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "BUILDCTL_MAX_ATTEMPTS must be a positive integer (got: ${BUILDCTL_MAX_ATTEMPTS})" >&2
+  exit 1
+fi
+if ! [[ "${BUILDCTL_RETRY_DELAY}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+  echo "BUILDCTL_RETRY_DELAY must be a non-negative integer (got: ${BUILDCTL_RETRY_DELAY})" >&2
+  exit 1
+fi
 
 non_empty_lines() {
   printf '%s\n' "$1" | sed '/^[[:space:]]*$/d'
@@ -111,8 +122,12 @@ echo "Building ${IMAGE_NAME} from ${DOCKERFILE_PATH}"
 printf 'Tags:\n%s\n' "${IMAGE_TAGS}"
 printf 'Cache ref: %s\n' "${CACHE_REF}"
 
-buildkit_log="$(mktemp)"
+buildkit_log=""
+buildkitd_pid=""
+buildkit_log_emitted="false"
 docker_tar=""
+current_attempt_log=""
+executed_steps_file=""
 used_sudo="false"
 buildkitd_cmd=("${BUILDKITD_BIN}" --addr "${BUILDKIT_ADDR}")
 
@@ -121,107 +136,283 @@ if [[ "${BUILDKITD_USE_SUDO}" != "false" && "$(id -u)" -ne 0 ]] && command -v su
   used_sudo="true"
 fi
 
-# shellcheck disable=SC2329
-cleanup() {
-  if [[ -n "${buildkitd_pid:-}" ]]; then
-    if [[ "${used_sudo}" == "true" ]]; then
-      sudo pkill -TERM -P "${buildkitd_pid}" 2>/dev/null || true
-      sudo kill "${buildkitd_pid}" 2>/dev/null || true
-      wait "${buildkitd_pid}" 2>/dev/null || true
-    elif kill -0 "${buildkitd_pid}" 2>/dev/null; then
-      kill "${buildkitd_pid}" 2>/dev/null || true
-      wait "${buildkitd_pid}" 2>/dev/null || true
-    fi
+is_buildkitd_alive() {
+  local stat_out=""
+  if [[ -z "${buildkitd_pid:-}" ]]; then
+    return 1
   fi
-  rm -f "${buildkit_log}"
-  if [[ -n "${docker_tar}" ]]; then
-    rm -f "${docker_tar}"
+  if [[ "${used_sudo}" == "true" ]]; then
+    stat_out="$(sudo ps -o stat= -p "${buildkitd_pid}" 2>/dev/null || true)"
+  else
+    stat_out="$(ps -o stat= -p "${buildkitd_pid}" 2>/dev/null || true)"
   fi
+  stat_out="${stat_out#"${stat_out%%[![:space:]]*}"}"
+  [[ -n "${stat_out}" && "${stat_out}" != Z* ]]
 }
 
-trap cleanup EXIT INT TERM
+stop_buildkitd() {
+  if [[ -z "${buildkitd_pid:-}" ]]; then
+    return 0
+  fi
+  if [[ "${used_sudo}" == "true" ]]; then
+    sudo pkill -TERM -P "${buildkitd_pid}" 2>/dev/null || true
+    sudo kill "${buildkitd_pid}" 2>/dev/null || true
+    wait "${buildkitd_pid}" 2>/dev/null || true
+  elif kill -0 "${buildkitd_pid}" 2>/dev/null; then
+    kill "${buildkitd_pid}" 2>/dev/null || true
+    wait "${buildkitd_pid}" 2>/dev/null || true
+  fi
+  buildkitd_pid=""
+}
 
-run_buildctl() {
-  local record_metrics="$1"
-  shift
-  local start_ts end_ts duration_s progress_log total_steps cached_steps cache_hit_pct rc
-  if [[ "${record_metrics}" == "true" && -n "${METRICS_FILE:-}" ]]; then
-    progress_log="$(mktemp)"
-    start_ts="$(date +%s)"
-    rc=0
-    buildctl "$@" 2>"${progress_log}" || rc=$?
-    cat "${progress_log}" >&2
-    end_ts="$(date +%s)"
-    duration_s="$((end_ts - start_ts))"
-    if [[ "${rc}" -ne 0 ]]; then
-      cat "${buildkit_log}" >&2
-      rm -f "${progress_log}"
-      return "${rc}"
+start_buildkitd() {
+  local attempt
+  "${buildkitd_cmd[@]}" >>"${buildkit_log}" 2>&1 &
+  buildkitd_pid=$!
+  for ((attempt = 0; attempt < 30; attempt++)); do
+    if buildctl --addr "${BUILDKIT_ADDR}" debug workers >/dev/null 2>&1; then
+      return 0
     fi
-    read -r total_steps cached_steps < <(
-      awk '
-        /^#[0-9]+ / {
-          id = $1
-          if ($2 != "[internal]" && $0 ~ /^#[0-9]+ \[/) {
-            steps[id] = 1
-          }
-          if ($2 == "CACHED") {
-            cached[id] = 1
-          }
-        }
-        END {
-          t = 0; c = 0
-          for (id in steps) {
-            t++
-            if (id in cached) c++
-          }
-          print t, c
-        }
-      ' "${progress_log}"
-    )
-    if [[ "${total_steps}" -eq 0 ]]; then
-      cache_hit_pct=0
-    else
-      cache_hit_pct="$((cached_steps * 100 / total_steps))"
-    fi
-    {
-      printf 'DURATION_SECONDS=%d\n' "${duration_s}"
-      printf 'TOTAL_STEPS=%d\n' "${total_steps}"
-      printf 'CACHED_STEPS=%d\n' "${cached_steps}"
-      printf 'CACHE_HIT_PCT=%d\n' "${cache_hit_pct}"
-    } >"${METRICS_FILE}"
-    rm -f "${progress_log}"
-  else
-    if ! buildctl "$@"; then
-      cat "${buildkit_log}" >&2
+    if ! is_buildkitd_alive; then
+      echo "BuildKit daemon exited before becoming ready" >&2
+      stop_buildkitd
       return 1
     fi
+    sleep 1
+  done
+  echo "BuildKit daemon did not become ready" >&2
+  return 1
+}
+
+emit_buildkit_log() {
+  if [[ "${buildkit_log_emitted}" == "true" || -z "${buildkit_log:-}" || ! -f "${buildkit_log}" ]]; then
+    return 0
+  fi
+  buildkit_log_emitted="true"
+  printf '=== buildkitd log ===\n' >&2
+  if [[ -s "${buildkit_log}" ]]; then
+    cat "${buildkit_log}" >&2
+  else
+    printf '(empty)\n' >&2
+  fi
+  printf '=== end buildkitd log ===\n' >&2
+}
+
+# shellcheck disable=SC2329
+cleanup() {
+  stop_buildkitd
+  emit_buildkit_log
+  if [[ -n "${buildkit_log:-}" ]]; then
+    rm -f "${buildkit_log}"
+  fi
+  if [[ -n "${docker_tar:-}" ]]; then
+    rm -f "${docker_tar}"
+  fi
+  if [[ -n "${current_attempt_log:-}" ]]; then
+    rm -f "${current_attempt_log}"
+  fi
+  if [[ -n "${executed_steps_file:-}" ]]; then
+    rm -f "${executed_steps_file}"
   fi
 }
 
-"${buildkitd_cmd[@]}" >"${buildkit_log}" 2>&1 &
-buildkitd_pid=$!
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-for ((attempt = 0; attempt < 30; attempt++)); do
-  if buildctl --addr "${BUILDKIT_ADDR}" debug workers >/dev/null 2>&1; then
-    if [[ "${DOCKER_LOAD}" == "true" ]]; then
-      docker_tar="$(mktemp)"
-      docker_output="type=docker,name=${image_refs[0]},dest=${docker_tar}"
-      if [[ -n "${OCI_LAYOUT_DIR:-}" ]]; then
-        run_buildctl true "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
-        run_buildctl false "${common_buildctl_args[@]}" --output "${docker_output}"
-      else
-        run_buildctl true "${common_buildctl_args[@]}" --output "${docker_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
-      fi
-      docker load -i "${docker_tar}"
-    else
-      run_buildctl true "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
-    fi
-    exit 0
+classify_buildctl_failure() {
+  local attempt_log="$1"
+  local rc="$2"
+  local error_line=""
+  if ! is_buildkitd_alive; then
+    printf 'buildkitd exited unexpectedly\n'
+    return 0
   fi
-  sleep 1
-done
+  if ! buildctl --addr "${BUILDKIT_ADDR}" debug workers >/dev/null 2>&1; then
+    printf 'buildkitd is unresponsive\n'
+    return 0
+  fi
+  if grep -qiE 'dockerfile parse error|failed to solve:.*process .* did not complete successfully' "${attempt_log}"; then
+    printf 'Dockerfile build error\n'
+    return 0
+  fi
+  error_line="$(grep -E '^(ERROR|error):' "${attempt_log}" | tail -n 1 || true)"
+  if [[ -n "${error_line}" ]]; then
+    printf '%s\n' "${error_line}"
+    return 0
+  fi
+  printf 'buildctl exited with status %d\n' "${rc}"
+}
 
-cat "${buildkit_log}" >&2
-echo "BuildKit daemon did not become ready" >&2
-exit 1
+record_executed_steps() {
+  local attempt_log="$1"
+  local target_file="$2"
+  awk '
+    /^#[0-9]+ / {
+      id = $1
+      if ($2 != "[internal]" && $0 ~ /^#[0-9]+ \[/) {
+        steps[id] = substr($0, index($0, "["))
+      }
+      if ($2 == "CACHED") {
+        cached[id] = 1
+      }
+    }
+    END {
+      for (id in steps) {
+        if (!(id in cached)) {
+          print steps[id]
+        }
+      }
+    }
+  ' "${attempt_log}" >>"${target_file}"
+}
+
+write_metrics() {
+  local overall_start_ts="$1"
+  local attempt_log="$2"
+  local prior_file="$3"
+  local end_ts duration_s total_steps cached_steps cache_hit_pct
+  end_ts="$(date +%s)"
+  duration_s="$((end_ts - overall_start_ts))"
+  read -r total_steps cached_steps < <(
+    awk -v prior="${prior_file}" '
+      BEGIN {
+        if (prior != "") {
+          while ((getline line < prior) > 0) {
+            if (line != "") {
+              prior_executed[line] = 1
+            }
+          }
+          close(prior)
+        }
+      }
+      /^#[0-9]+ / {
+        id = $1
+        if ($2 != "[internal]" && $0 ~ /^#[0-9]+ \[/) {
+          steps[id] = substr($0, index($0, "["))
+        }
+        if ($2 == "CACHED") {
+          cached[id] = 1
+        }
+      }
+      END {
+        t = 0; c = 0
+        for (id in steps) {
+          t++
+          if ((id in cached) && !(steps[id] in prior_executed)) {
+            c++
+          }
+        }
+        print t, c
+      }
+    ' "${attempt_log}"
+  )
+  if [[ "${total_steps}" -eq 0 ]]; then
+    cache_hit_pct=0
+  else
+    cache_hit_pct="$((cached_steps * 100 / total_steps))"
+  fi
+  {
+    printf 'DURATION_SECONDS=%d\n' "${duration_s}"
+    printf 'TOTAL_STEPS=%d\n' "${total_steps}"
+    printf 'CACHED_STEPS=%d\n' "${cached_steps}"
+    printf 'CACHE_HIT_PCT=%d\n' "${cache_hit_pct}"
+  } >"${METRICS_FILE}"
+}
+
+run_buildctl() {
+  local metrics_mode="$1"
+  shift
+  local track_metrics="false"
+  local overall_start_ts rc attempt failure_reason
+  case "${metrics_mode}" in
+    --metrics)
+      if [[ -n "${METRICS_FILE:-}" ]]; then
+        track_metrics="true"
+      fi
+      ;;
+    --no-metrics) ;;
+    *)
+      echo "Internal error: unknown run_buildctl mode '${metrics_mode}'" >&2
+      return 1
+      ;;
+  esac
+  overall_start_ts="$(date +%s)"
+  if [[ "${track_metrics}" == "true" ]]; then
+    executed_steps_file="$(mktemp)"
+  fi
+  for ((attempt = 1; attempt <= BUILDCTL_MAX_ATTEMPTS; attempt++)); do
+    rc=0
+    current_attempt_log="$(mktemp)"
+    buildctl "$@" 2>"${current_attempt_log}" || rc=$?
+    cat "${current_attempt_log}" >&2
+    if [[ "${rc}" -eq 0 ]]; then
+      if [[ "${track_metrics}" == "true" ]]; then
+        write_metrics "${overall_start_ts}" "${current_attempt_log}" "${executed_steps_file}"
+      fi
+      rm -f "${current_attempt_log}"
+      current_attempt_log=""
+      if [[ -n "${executed_steps_file}" ]]; then
+        rm -f "${executed_steps_file}"
+        executed_steps_file=""
+      fi
+      return 0
+    fi
+    failure_reason="$(classify_buildctl_failure "${current_attempt_log}" "${rc}")"
+    if [[ "${track_metrics}" == "true" ]]; then
+      record_executed_steps "${current_attempt_log}" "${executed_steps_file}"
+    fi
+    rm -f "${current_attempt_log}"
+    current_attempt_log=""
+    if [[ "${failure_reason}" == "Dockerfile build error" ]]; then
+      echo "buildctl failed on attempt ${attempt}/${BUILDCTL_MAX_ATTEMPTS} (exit ${rc}; ${failure_reason}; not retrying)" >&2
+      if [[ -n "${executed_steps_file}" ]]; then
+        rm -f "${executed_steps_file}"
+        executed_steps_file=""
+      fi
+      return "${rc}"
+    fi
+    if ((attempt < BUILDCTL_MAX_ATTEMPTS)); then
+      echo "buildctl failed on attempt ${attempt}/${BUILDCTL_MAX_ATTEMPTS} (exit ${rc}; ${failure_reason}); retrying in ${BUILDCTL_RETRY_DELAY}s..." >&2
+      if ((BUILDCTL_RETRY_DELAY > 0)); then
+        sleep "${BUILDCTL_RETRY_DELAY}"
+      fi
+      if [[ "${failure_reason}" == "buildkitd exited unexpectedly" || "${failure_reason}" == "buildkitd is unresponsive" ]] || ! is_buildkitd_alive; then
+        echo "buildkitd is unhealthy (${failure_reason}); restarting daemon before attempt $((attempt + 1))/${BUILDCTL_MAX_ATTEMPTS}..." >&2
+        stop_buildkitd
+        if ! start_buildkitd; then
+          echo "buildctl retry aborted: failed to restart buildkitd" >&2
+          if [[ -n "${executed_steps_file}" ]]; then
+            rm -f "${executed_steps_file}"
+            executed_steps_file=""
+          fi
+          return "${rc}"
+        fi
+      fi
+    else
+      echo "buildctl failed after ${BUILDCTL_MAX_ATTEMPTS} attempt(s) (exit ${rc}; ${failure_reason})" >&2
+      if [[ -n "${executed_steps_file}" ]]; then
+        rm -f "${executed_steps_file}"
+        executed_steps_file=""
+      fi
+      return "${rc}"
+    fi
+  done
+}
+
+buildkit_log="$(mktemp)"
+start_buildkitd || exit 1
+
+if [[ "${DOCKER_LOAD}" == "true" ]]; then
+  docker_tar="$(mktemp)"
+  docker_output="type=docker,name=${image_refs[0]},dest=${docker_tar}"
+  if [[ -n "${OCI_LAYOUT_DIR:-}" ]]; then
+    run_buildctl --metrics "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
+    run_buildctl --no-metrics "${common_buildctl_args[@]}" --output "${docker_output}"
+  else
+    run_buildctl --metrics "${common_buildctl_args[@]}" --output "${docker_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
+  fi
+  docker load -i "${docker_tar}"
+else
+  run_buildctl --metrics "${common_buildctl_args[@]}" --output "${image_output}" ${cache_export_args[@]+"${cache_export_args[@]}"} ${metadata_args[@]+"${metadata_args[@]}"}
+fi

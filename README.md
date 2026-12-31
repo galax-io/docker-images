@@ -8,7 +8,7 @@ Container images for Galaxio Gatling load testing (sbt, Maven, Gradle), publishe
 This document is structured into four sections by reader need:
 
 - **[Reference](#reference)** — published image catalog, tags, architectures, builder inputs and outputs, runtime/debug contracts, and read-only root writable paths.
-- **[How-to guides](#how-to-guides)** — task-oriented recipes for running Gatling simulations (sbt, Maven, Gradle), deploying a hardened Kubernetes `PodSpec`, inspecting containers, building images locally, and testing an image.
+- **[How-to guides](#how-to-guides)** — task-oriented recipes for running Gatling simulations (sbt, Maven, Gradle), deploying a hardened Kubernetes `PodSpec`, inspecting containers, building images locally, and [testing an image](CONTRIBUTING.md#how-to-test-an-image).
 - **[Security, verification, and supply chain](#security-verification-and-supply-chain)** — published-image guarantees, signature and attestation verification commands, and image size/layer budgets.
 - **[Explanation](#explanation)** — image inheritance hierarchy, base OS selection, runtime wrapper design, and legacy repository deprecation.
 
@@ -130,6 +130,12 @@ The warmed sbt caches are in `/opt/sbt-cache`; `/home/nonroot/.sbt` and `/home/n
 
 ```bash
 docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp galaxioteam/gatling-sbt-builder:<java>-<version> sbt --version
+```
+
+Where the environment variables are kept, as with `docker run` and Kubernetes, the image's `SBT_OPTS` overrides the paths the wrapper sets, and compiling or running a simulation then fails with `failed to create lock file /home/nonroot/.sbt/boot/sbt.boot.lock`. Clear the variable, which also drops the other flags it holds:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp --env SBT_OPTS= -v "$(pwd):/project" galaxioteam/gatling-sbt-runtime:21-0.12.0 'cd /project && sbt "Gatling / compile"'
 ```
 
 ## How-to guides
@@ -390,6 +396,19 @@ cosign verify-attestation \
 
 # 3. Verify SLSA build provenance
 gh attestation verify "oci://<image>:<tag>" --owner galax-io
+```
+
+The second command reads the SBOM of `linux/amd64`. To verify the SBOM of `linux/arm64`, pass the digest of that platform's manifest instead of the tag:
+
+```bash
+ARM64=$(docker buildx imagetools inspect --raw <image>:<tag> \
+  | jq -r '.manifests[] | select(.platform.architecture == "arm64") | .digest')
+
+cosign verify-attestation \
+  --type spdxjson \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/galax-io/docker-images/\.github/workflows/" \
+  <image>@$ARM64
 ```
 
 ### Image size and layer budgets

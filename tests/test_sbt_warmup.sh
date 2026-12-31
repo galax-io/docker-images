@@ -68,27 +68,12 @@ EOF
   chmod +x "${mockbin}/sbt"
 }
 
-run_case() {
-  case_name="$1"
-  registry="$2"
-  template_name="$3"
-  archive_url="$4"
-  expected_registry="$5"
-
-  tmpdir="$(mktemp -d)"
-  trap 'rm -rf "$tmpdir"' EXIT INT TERM
-
-  mockbin="${tmpdir}/mockbin"
-  workdir="${tmpdir}/work"
-  sbt_home="${tmpdir}/sbt-home"
-  log_file="${tmpdir}/commands.log"
-  values_snapshot="${tmpdir}/warmup-values.snapshot"
-
-  mkdir -p "${mockbin}" "${workdir}" "${sbt_home}"
-  install_common_mocks "${mockbin}"
-
+prepare_archive_and_curl() {
+  tmpdir="$1"
+  mockbin="$2"
   archive_root="${tmpdir}/archive-root"
   archive_payload="${tmpdir}/templates.tar.gz"
+
   mkdir -p "${archive_root}/galaxio-pack/scala-sbt/files"
   cat >"${archive_root}/galaxio-pack/galaxio-pack.yaml" <<'EOF'
 apiVersion: galaxio.io/v1
@@ -133,28 +118,61 @@ else
 fi
 EOF
   chmod +x "${mockbin}/curl"
+}
+
+run_warmup() {
+  sbt_arg="$1"
+  gatling_arg="$2"
+  picatinny_arg="$3"
+  gatling_sbt_arg="$4"
+  shift 4
+
+  (
+    cd "${workdir}"
+    exec env PATH="${mockbin}:${PATH}" \
+      TEST_LOG_FILE="${log_file}" \
+      TEST_VALUES_SNAPSHOT="${values_snapshot}" \
+      TEST_ARCHIVE_FILE="${tmpdir}/templates.tar.gz" \
+      SBT_HOME="${sbt_home}" \
+      COURSIER_CACHE="${coursier_cache}" \
+      "$@" \
+      sh "${SCRIPT}" "${sbt_arg}" "${gatling_arg}" "${picatinny_arg}" "${gatling_sbt_arg}"
+  )
+}
+
+run_case() {
+  case_name="$1"
+  registry="$2"
+  template_name="$3"
+  archive_url="$4"
+  expected_registry="$5"
+
+  tmpdir="$(mktemp -d)"
+  trap 'rm -rf "$tmpdir"' EXIT INT TERM
+
+  mockbin="${tmpdir}/mockbin"
+  workdir="${tmpdir}/work"
+  sbt_home="${tmpdir}/sbt-home"
+  coursier_cache="${sbt_home}/coursier-cache"
+  log_file="${tmpdir}/commands.log"
+  values_snapshot="${tmpdir}/warmup-values.snapshot"
+
+  mkdir -p "${mockbin}" "${workdir}" "${sbt_home}"
+  install_common_mocks "${mockbin}"
+  prepare_archive_and_curl "${tmpdir}" "${mockbin}"
 
   mkdir -p "${sbt_home}/boot"
   : >"${sbt_home}/boot/bootstrap.lock"
 
-  (
-    cd "${workdir}"
-    PATH="${mockbin}:${PATH}" \
-      TEST_LOG_FILE="${log_file}" \
-      TEST_VALUES_SNAPSHOT="${values_snapshot}" \
-      TEST_ARCHIVE_FILE="${archive_payload}" \
-      SBT_HOME="${sbt_home}" \
-      COURSIER_CACHE="${sbt_home}/coursier-cache" \
-      GALAXIO_WARMUP_DIR="warmup-project" \
-      GALAXIO_MINIMAL_WARMUP_DIR="warmup-minimal" \
-      GALAXIO_WARMUP_VALUES_FILE="warmup-values.yaml" \
-      GALAXIO_TEMPLATE_REGISTRY="${registry}" \
-      GALAXIO_TEMPLATE_NAME="${template_name}" \
-      GALAXIO_TEMPLATES_ARCHIVE_URL="${archive_url}" \
-      GALAXIO_TEMPLATE_REGISTRY_DIR="warmup-registry" \
-      GALAXIO_TEMPLATES_DIR="warmup-templates" \
-      sh "${SCRIPT}" 1.11.3 3.13.5 1.10.4 4.18.1
-  )
+  run_warmup 1.11.3 3.13.5 1.10.4 4.18.1 \
+    GALAXIO_WARMUP_DIR="warmup-project" \
+    GALAXIO_MINIMAL_WARMUP_DIR="warmup-minimal" \
+    GALAXIO_WARMUP_VALUES_FILE="warmup-values.yaml" \
+    GALAXIO_TEMPLATE_REGISTRY="${registry}" \
+    GALAXIO_TEMPLATE_NAME="${template_name}" \
+    GALAXIO_TEMPLATES_ARCHIVE_URL="${archive_url}" \
+    GALAXIO_TEMPLATE_REGISTRY_DIR="warmup-registry" \
+    GALAXIO_TEMPLATES_DIR="warmup-templates"
 
   assert_exists "${values_snapshot}"
   assert_file_contains "${values_snapshot}" "SbtVersion: 1.11.3"
@@ -196,58 +214,13 @@ run_preserve_existing_paths_case() {
   mockbin="${tmpdir}/mockbin"
   workdir="${tmpdir}/work"
   sbt_home="${tmpdir}/sbt-home"
+  coursier_cache="${sbt_home}/coursier-cache"
   log_file="${tmpdir}/commands.log"
   values_snapshot="${tmpdir}/warmup-values.snapshot"
-  archive_root="${tmpdir}/archive-root"
-  archive_payload="${tmpdir}/templates.tar.gz"
 
   mkdir -p "${mockbin}" "${workdir}" "${sbt_home}"
   install_common_mocks "${mockbin}"
-
-  mkdir -p "${archive_root}/galaxio-pack/scala-sbt/files"
-  cat >"${archive_root}/galaxio-pack/galaxio-pack.yaml" <<'EOF'
-apiVersion: galaxio.io/v1
-kind: TemplatePack
-name: gatling
-version: 0.0.0
-templates:
-  - name: scala-sbt
-    version: 0.0.0
-    path: scala-sbt
-EOF
-  cat >"${archive_root}/galaxio-pack/scala-sbt/galaxio-template.yaml" <<'EOF'
-apiVersion: galaxio.io/v1
-kind: Template
-name: scala-sbt
-engine: go-template
-inputs: {}
-files:
-  - from: files
-    to: .
-EOF
-  printf 'warmup\n' >"${archive_root}/galaxio-pack/scala-sbt/files/README.md"
-  tar -C "${archive_root}" -czf "${archive_payload}" galaxio-pack
-
-  cat >"${mockbin}/curl" <<'EOF'
-#!/usr/bin/env sh
-set -eu
-printf 'curl|pwd=%s|%s\n' "$(pwd)" "$*" >> "${TEST_LOG_FILE}"
-output_file=""
-prev=""
-for arg in "$@"; do
-  if [ "${prev}" = "-o" ]; then
-    output_file="${arg}"
-  fi
-  prev="${arg}"
-done
-
-if [ -n "${output_file}" ]; then
-  cp "${TEST_ARCHIVE_FILE}" "${output_file}"
-else
-  cat "${TEST_ARCHIVE_FILE}"
-fi
-EOF
-  chmod +x "${mockbin}/curl"
+  prepare_archive_and_curl "${tmpdir}" "${mockbin}"
 
   mkdir -p "${sbt_home}/boot"
   : >"${sbt_home}/boot/bootstrap.lock"
@@ -256,23 +229,14 @@ EOF
   printf 'keep me\n' >"${workdir}/warmup-project/existing.txt"
   printf 'keep me\n' >"${workdir}/warmup-values.yaml"
 
-  (
-    cd "${workdir}"
-    PATH="${mockbin}:${PATH}" \
-      TEST_LOG_FILE="${log_file}" \
-      TEST_VALUES_SNAPSHOT="${values_snapshot}" \
-      TEST_ARCHIVE_FILE="${archive_payload}" \
-      SBT_HOME="${sbt_home}" \
-      COURSIER_CACHE="${sbt_home}/coursier-cache" \
-      GALAXIO_WARMUP_DIR="warmup-project" \
-      GALAXIO_MINIMAL_WARMUP_DIR="warmup-minimal" \
-      GALAXIO_WARMUP_VALUES_FILE="warmup-values.yaml" \
-      GALAXIO_TEMPLATE_NAME="custom/scala-sbt" \
-      GALAXIO_TEMPLATES_ARCHIVE_URL="https://example.invalid/templates-gatling.tar.gz" \
-      GALAXIO_TEMPLATE_REGISTRY_DIR="warmup-registry" \
-      GALAXIO_TEMPLATES_DIR="warmup-templates" \
-      sh "${SCRIPT}" 1.11.3 3.13.5 1.10.4 4.18.1
-  )
+  run_warmup 1.11.3 3.13.5 1.10.4 4.18.1 \
+    GALAXIO_WARMUP_DIR="warmup-project" \
+    GALAXIO_MINIMAL_WARMUP_DIR="warmup-minimal" \
+    GALAXIO_WARMUP_VALUES_FILE="warmup-values.yaml" \
+    GALAXIO_TEMPLATE_NAME="custom/scala-sbt" \
+    GALAXIO_TEMPLATES_ARCHIVE_URL="https://example.invalid/templates-gatling.tar.gz" \
+    GALAXIO_TEMPLATE_REGISTRY_DIR="warmup-registry" \
+    GALAXIO_TEMPLATES_DIR="warmup-templates"
 
   assert_exists "${values_snapshot}"
   assert_exists "${workdir}/warmup-project"
@@ -303,67 +267,18 @@ run_pinned_default_ref_case() {
   mockbin="${tmpdir}/mockbin"
   workdir="${tmpdir}/work"
   sbt_home="${tmpdir}/sbt-home"
+  coursier_cache="${sbt_home}/coursier-cache"
   log_file="${tmpdir}/commands.log"
   values_snapshot="${tmpdir}/warmup-values.snapshot"
-  archive_root="${tmpdir}/archive-root"
-  archive_payload="${tmpdir}/templates.tar.gz"
 
   mkdir -p "${mockbin}" "${workdir}" "${sbt_home}"
   install_common_mocks "${mockbin}"
+  prepare_archive_and_curl "${tmpdir}" "${mockbin}"
 
-  mkdir -p "${archive_root}/galaxio-pack/scala-sbt/files"
-  cat >"${archive_root}/galaxio-pack/galaxio-pack.yaml" <<'EOF'
-apiVersion: galaxio.io/v1
-kind: TemplatePack
-name: gatling
-version: 0.0.0
-templates:
-  - name: scala-sbt
-    version: 0.0.0
-    path: scala-sbt
-EOF
-  cat >"${archive_root}/galaxio-pack/scala-sbt/galaxio-template.yaml" <<'EOF'
-apiVersion: galaxio.io/v1
-kind: Template
-name: scala-sbt
-engine: go-template
-inputs: {}
-files:
-  - from: files
-    to: .
-EOF
-  printf 'warmup\n' >"${archive_root}/galaxio-pack/scala-sbt/files/README.md"
-  tar -C "${archive_root}" -czf "${archive_payload}" galaxio-pack
-
-  cat >"${mockbin}/curl" <<'EOF'
-#!/usr/bin/env sh
-set -eu
-printf 'curl|pwd=%s|%s\n' "$(pwd)" "$*" >> "${TEST_LOG_FILE}"
-output_file=""
-prev=""
-for arg in "$@"; do
-  if [ "${prev}" = "-o" ]; then
-    output_file="${arg}"
-  fi
-  prev="${arg}"
-done
-cp "${TEST_ARCHIVE_FILE}" "${output_file}"
-EOF
-  chmod +x "${mockbin}/curl"
-
-  (
-    cd "${workdir}"
-    PATH="${mockbin}:${PATH}" \
-      TEST_LOG_FILE="${log_file}" \
-      TEST_VALUES_SNAPSHOT="${values_snapshot}" \
-      TEST_ARCHIVE_FILE="${archive_payload}" \
-      SBT_HOME="${sbt_home}" \
-      COURSIER_CACHE="${sbt_home}/coursier-cache" \
-      GALAXIO_TEMPLATE_REGISTRY="" \
-      GALAXIO_TEMPLATES_REF="" \
-      GALAXIO_TEMPLATES_ARCHIVE_URL="" \
-      sh "${SCRIPT}" 1.13.2 3.13.5 1.31.0 4.18.1
-  )
+  run_warmup 1.13.2 3.13.5 1.31.0 4.18.1 \
+    GALAXIO_TEMPLATE_REGISTRY="" \
+    GALAXIO_TEMPLATES_REF="" \
+    GALAXIO_TEMPLATES_ARCHIVE_URL=""
 
   assert_file_contains "${log_file}" "https://github.com/galax-io/templates-gatling/archive/refs/tags/v0.17.1.tar.gz"
   if grep -F -- 'refs/heads/main' "${log_file}" >/dev/null 2>&1; then

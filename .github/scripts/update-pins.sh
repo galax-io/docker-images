@@ -4,15 +4,15 @@
 set -euo pipefail
 
 # Carries GALAXIO_CLI_VERSION of .github/versions.env to every other place: the checksums of that release into
-# versions.env, both into the Dockerfile defaults and the README. The bot runs it after it has changed the version
-# (renovate.json); after a change by hand run it yourself. check-inputs.sh compares the files.
+# versions.env, both into the Dockerfile defaults, the README and the pages of docs/. The bot runs it after it has
+# changed the version (renovate.json); after a change by hand run it yourself. check-inputs.sh compares the files.
 #
 # Usage: update-pins.sh [REPO_ROOT]
 
 cd "${1:-$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
 env_file=.github/versions.env
-targets=("${env_file}" java.Dockerfile gatling-builder.Dockerfile README.md)
+targets=("${env_file}" java.Dockerfile gatling-builder.Dockerfile README.md docs/*/*.md)
 
 pinned() {
   sed -n "s/^$1=//p" "${env_file}"

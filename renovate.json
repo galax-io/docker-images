@@ -24,7 +24,8 @@
       "managerFilePatterns": [
         ".github/versions.env",
         "gatling-builder.Dockerfile",
-        "README.md"
+        "README.md",
+        "docs/**/*.md"
       ],
       "matchStrings": [
         "PICATINNY_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)",
@@ -39,7 +40,8 @@
       "managerFilePatterns": [
         "resources/sbt-warmup.sh",
         "tests/test_sbt_warmup.sh",
-        "README.md"
+        "README.md",
+        "docs/**/*.md"
       ],
       "matchStrings": [
         "templates-gatling/archive/refs/tags/(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
@@ -56,7 +58,8 @@
       "customType": "regex",
       "description": "The released images in the examples.",
       "managerFilePatterns": [
-        "README.md"
+        "README.md",
+        "docs/**/*.md"
       ],
       "matchStrings": [
         "(?<depName>galaxioteam/gatling-(?:sbt|maven|gradle)-(?:builder|runtime|debug)):(?<currentValue>\\d+-\\d+\\.\\d+\\.\\d+)"
@@ -67,7 +70,8 @@
       "customType": "regex",
       "description": "The same tags without an image.",
       "managerFilePatterns": [
-        "README.md"
+        "README.md",
+        "docs/**/*.md"
       ],
       "matchStrings": [
         "`(?<currentValue>\\d+-\\d+\\.\\d+\\.\\d+)`"
@@ -89,7 +93,8 @@
         "fileFilters": [
           ".github/versions.env",
           "*.Dockerfile",
-          "README.md"
+          "README.md",
+          "docs/**/*.md"
         ],
         "executionMode": "branch"
       }

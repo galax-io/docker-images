@@ -8,6 +8,7 @@ gatlingVersion="${2}"
 picatinnyVersion="${3}"
 gatlingSbt="${4}"
 
+start_dir="$(pwd)"
 SBT_HOME="${SBT_HOME:-/home/sbtuser/.sbt}"
 COURSIER_CACHE="${COURSIER_CACHE:-${SBT_HOME}/.cache/coursier/v1}"
 GALAXIO_TEMPLATE_REGISTRY="${GALAXIO_TEMPLATE_REGISTRY:-}"
@@ -25,6 +26,9 @@ GALAXIO_TEMPLATES_CURL_RETRY_DELAY_SECONDS="${GALAXIO_TEMPLATES_CURL_RETRY_DELAY
 GALAXIO_TEMPLATES_CURL_CONNECT_TIMEOUT_SECONDS="${GALAXIO_TEMPLATES_CURL_CONNECT_TIMEOUT_SECONDS:-15}"
 GALAXIO_TEMPLATES_CURL_MAX_TIME_SECONDS="${GALAXIO_TEMPLATES_CURL_MAX_TIME_SECONDS:-300}"
 template_archive_tmp=""
+effective_registry=""
+cleaned_up=0
+active_child_pid=""
 
 cleanup_targets=""
 
@@ -39,29 +43,78 @@ validate_managed_path() {
   esac
 }
 
-remember_cleanup_target() {
+add_cleanup_target() {
   path="$1"
 
   validate_managed_path "${path}"
 
-  if [ ! -e "${path}" ] && [ ! -L "${path}" ]; then
-    cleanup_targets="${cleanup_targets}${cleanup_targets:+
+  cleanup_targets="${cleanup_targets}${cleanup_targets:+
 }${path}"
+}
+
+remember_cleanup_target() {
+  path="$1"
+
+  if [ ! -e "${path}" ] && [ ! -L "${path}" ]; then
+    add_cleanup_target "${path}"
+  else
+    validate_managed_path "${path}"
+  fi
+}
+
+remove_lock_files() {
+  if [ -d "${SBT_HOME}" ]; then
+    find "${SBT_HOME}/" -name "*.lock" -type f -delete 2>/dev/null || true
+  fi
+  if [ -d "${COURSIER_CACHE}" ]; then
+    find "${COURSIER_CACHE}/" -name "*.lock" -type f -delete 2>/dev/null || true
   fi
 }
 
 cleanup() {
-  [ -n "${cleanup_targets}" ] || return 0
+  trap '' INT TERM
+  [ "${cleaned_up}" -eq 0 ] || return 0
+  cleaned_up=1
 
-  rm -f "${template_archive_tmp}"
+  cd "${start_dir}" 2>/dev/null || true
 
-  old_ifs="${IFS}"
-  IFS='
+  if [ -n "${template_archive_tmp}" ]; then
+    rm -f "${template_archive_tmp}" 2>/dev/null || true
+  fi
+
+  if [ -n "${cleanup_targets}" ]; then
+    old_ifs="${IFS}"
+    IFS='
 '
-  for path in ${cleanup_targets}; do
-    rm -rf -- "${path}"
-  done
-  IFS="${old_ifs}"
+    for path in ${cleanup_targets}; do
+      rm -rf -- "${path}" 2>/dev/null || true
+    done
+    IFS="${old_ifs}"
+  fi
+
+  remove_lock_files
+}
+
+on_signal() {
+  code="$1"
+  trap - EXIT
+  trap '' INT TERM
+  if [ -n "${active_child_pid}" ]; then
+    kill -TERM "${active_child_pid}" 2>/dev/null || true
+    wait "${active_child_pid}" 2>/dev/null || true
+    active_child_pid=""
+  fi
+  cleanup
+  exit "${code}"
+}
+
+run_tracked() {
+  "$@" &
+  active_child_pid=$!
+  child_rc=0
+  wait "${active_child_pid}" || child_rc=$?
+  active_child_pid=""
+  return "${child_rc}"
 }
 
 remember_cleanup_target "${GALAXIO_WARMUP_DIR}"
@@ -71,6 +124,8 @@ remember_cleanup_target "${GALAXIO_TEMPLATE_REGISTRY_DIR}"
 remember_cleanup_target "${GALAXIO_TEMPLATES_DIR}"
 
 trap cleanup EXIT
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 default_templates_ref() {
   case "${1}" in
@@ -103,7 +158,7 @@ prepare_local_registry() {
 
   mkdir -p "${GALAXIO_TEMPLATES_DIR}" "${GALAXIO_TEMPLATE_REGISTRY_DIR}"
   template_archive_tmp="$(mktemp)"
-  curl -fsSL \
+  run_tracked curl -fsSL \
     --retry "${GALAXIO_TEMPLATES_CURL_RETRY_COUNT}" \
     --retry-all-errors \
     --retry-delay "${GALAXIO_TEMPLATES_CURL_RETRY_DELAY_SECONDS}" \
@@ -111,7 +166,7 @@ prepare_local_registry() {
     --max-time "${GALAXIO_TEMPLATES_CURL_MAX_TIME_SECONDS}" \
     -o "${template_archive_tmp}" \
     "${archive_url}"
-  tar -xz -C "${GALAXIO_TEMPLATES_DIR}" --strip-components=1 <"${template_archive_tmp}"
+  run_tracked tar -xz -C "${GALAXIO_TEMPLATES_DIR}" --strip-components=1 -f "${template_archive_tmp}"
   rm -f "${template_archive_tmp}"
   template_archive_tmp=""
 
@@ -123,7 +178,7 @@ packs:
     source: local:./${GALAXIO_TEMPLATES_DIR}
 EOF
 
-  printf '%s\n' "local:./${GALAXIO_TEMPLATE_REGISTRY_DIR}"
+  effective_registry="local:./${GALAXIO_TEMPLATE_REGISTRY_DIR}"
 }
 
 export SBT_HOME
@@ -132,7 +187,7 @@ export COURSIER_CACHE
 effective_values_file="${GALAXIO_WARMUP_VALUES_FILE}"
 if [ -e "${GALAXIO_WARMUP_VALUES_FILE}" ] || [ -L "${GALAXIO_WARMUP_VALUES_FILE}" ]; then
   effective_values_file="$(mktemp "${GALAXIO_WARMUP_VALUES_FILE}.tmp.XXXXXX")"
-  remember_cleanup_target "${effective_values_file}"
+  add_cleanup_target "${effective_values_file}"
 fi
 
 mkdir -p "${COURSIER_CACHE}" "${SBT_HOME}/boot"
@@ -159,17 +214,17 @@ EOF
 
 effective_registry="${GALAXIO_TEMPLATE_REGISTRY}"
 if [ -z "${effective_registry}" ]; then
-  effective_registry="$(prepare_local_registry)"
+  prepare_local_registry
 fi
 
-galaxio template configure --registry "${effective_registry}"
-galaxio template init "${GALAXIO_TEMPLATE_NAME}" \
+run_tracked galaxio template configure --registry "${effective_registry}"
+run_tracked galaxio template init "${GALAXIO_TEMPLATE_NAME}" \
   --destination "./${GALAXIO_WARMUP_DIR}" \
   --values "./${effective_values_file}"
 
 cd "./${GALAXIO_WARMUP_DIR}"
-sbt update compile "Gatling / compile"
-cd ..
+run_tracked sbt update compile "Gatling / compile"
+cd "${start_dir}"
 
 mkdir -p "./${GALAXIO_MINIMAL_WARMUP_DIR}/project"
 cat >"./${GALAXIO_MINIMAL_WARMUP_DIR}/project/build.properties" <<EOF
@@ -188,7 +243,5 @@ libraryDependencies += "io.gatling" % "gatling-test-framework" % "${gatlingVersi
 EOF
 
 cd "./${GALAXIO_MINIMAL_WARMUP_DIR}"
-sbt update "Gatling / compile"
-cd ..
-
-find "${SBT_HOME}/" -name "*.lock" -type f -delete
+run_tracked sbt update "Gatling / compile"
+cd "${start_dir}"

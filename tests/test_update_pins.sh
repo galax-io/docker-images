@@ -28,7 +28,7 @@ export CURL_BODY="${tmpdir}/checksums.txt" CURL_URL="${tmpdir}/url" PATH="${tmpd
 
 make_repo() {
   mkdir -p "$1/.github"
-  cp "${REPO_ROOT}"/*.Dockerfile "${REPO_ROOT}/README.md" "$1/"
+  cp -R "${REPO_ROOT}"/*.Dockerfile "${REPO_ROOT}/README.md" "${REPO_ROOT}/docs" "$1/"
   sed 's/^GALAXIO_CLI_VERSION=.*/GALAXIO_CLI_VERSION=99.1.2/' "${REPO_ROOT}/.github/versions.env" >"$1/.github/versions.env"
 }
 
@@ -54,7 +54,9 @@ for old in "$(pin GALAXIO_CLI_CHECKSUM)" "$(pin GALAXIO_CLI_CHECKSUM_ARM64)" \
 done
 printf 'PASS: a new version reaches every place with its checksums\n'
 
-[ "$(wc -l <"${d}/README.md")" = "$(wc -l <"${REPO_ROOT}/README.md")" ] || fail "README.md lost lines"
+for page in README.md $(cd "${REPO_ROOT}" && find docs -name '*.md'); do
+  [ "$(wc -l <"${d}/${page}")" = "$(wc -l <"${REPO_ROOT}/${page}")" ] || fail "${page} lost lines"
+done
 [ "$(diff "${REPO_ROOT}/.github/versions.env" "${d}/.github/versions.env" | grep -c '^>')" = 3 ] ||
   fail "versions.env: something else changed"
 printf 'PASS: nothing else changes\n'

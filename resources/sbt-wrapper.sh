@@ -28,7 +28,9 @@ strip_cache_opts() {
   IFS=$' \t\r\n' read -r -d '' -a tokens < <(printf '%s' "$1") || true
   for tok in "${tokens[@]}"; do
     case "${tok}" in
-      -Dsbt.boot.directory=* | -Dsbt.global.base=* | -Dsbt.ivy.home=* | -Dcoursier.cache=* | -Duser.home=*) ;;
+      -Dsbt.boot.directory=/home/nonroot | -Dsbt.boot.directory=/home/nonroot/* | \
+        -Dsbt.global.base=/home/nonroot | -Dsbt.global.base=/home/nonroot/* | \
+        -Dcoursier.cache=/home/nonroot | -Dcoursier.cache=/home/nonroot/*) ;;
       *) kept+=("${tok}") ;;
     esac
   done

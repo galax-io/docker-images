@@ -32,7 +32,7 @@ Splitting the chain into **builder**, **runtime**, and **debug** lets consumers 
 
 `/home/nonroot`, the working directory of the sbt images, has mode `1777`: a sandbox that runs the image under its own UID needs to write there, and the sticky bit keeps that user from removing the files of `65532`.
 
-The warmed sbt caches are in `/opt/sbt-cache`; `/home/nonroot/.sbt` and `/home/nonroot/.cache` link to them. `sbt` in these images is a wrapper over the sbt launcher script. It changes nothing while the cache can be written. When it cannot and `HOME` can (a read-only root filesystem, or a sandbox that allows `/opt` but not `/home`), the wrapper copies the caches into `HOME` once, about 400 MB, and points sbt at the copy. It does not need the image's environment variables, so it also works where a sandbox drops them.
+The warmed sbt caches are in `/opt/sbt-cache`; `/home/nonroot/.sbt` and `/home/nonroot/.cache` link to them. `sbt` in these images is a wrapper over the sbt launcher script. It changes nothing while the cache can be written. When it cannot and `HOME` can (a read-only root filesystem, or a sandbox that allows `/opt` but not `/home`), the wrapper copies the caches into `HOME` once, about 400 MB, points sbt at the copy, and strips `/home/nonroot` cache-path entries from `SBT_OPTS` while preserving other flags (including user-supplied cache paths). It does not need the image's environment variables, so it also works where a sandbox drops them.
 
 ## Why the unscoped `gatling-runtime` and `gatling-debug` repositories were replaced
 

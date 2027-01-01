@@ -106,12 +106,13 @@ fi
 
 if [[ "${TOOL}" == "sbt" ]]; then
   sbt_fixture="$(CDPATH='' cd "$(dirname "$0")" && pwd)/fixtures/sbt"
-  if docker run --rm --network=none --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp \
+  ro_output=""
+  if ro_output="$(docker run --rm --network=none --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp \
     -v "${sbt_fixture}:/fixture:ro" "$IMAGE" \
-    "cp -R /fixture /tmp/project && cd /tmp/project && sbt 'Gatling / compile' && test -f /tmp/.sbt/.seeded" >/dev/null 2>&1; then
+    "cp -R /fixture /tmp/project && cd /tmp/project && sbt 'Gatling / compile' && test -f /tmp/.sbt/.seeded" 2>&1)"; then
     pass "read-only root compiles sbt project with copied cache"
   else
-    fail "expected sbt to compile offline on a read-only root with HOME=/tmp"
+    fail "expected sbt to compile offline on a read-only root with HOME=/tmp: ${ro_output}"
   fi
 fi
 

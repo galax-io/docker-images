@@ -86,9 +86,33 @@ sample_opts="-Dconfig.override_with_env_vars=true -Dsbt.boot.directory=/home/non
 home_opts="${tmpdir}/home-opts"
 mkdir -p "${home_opts}"
 out_opts="$(run "${cache}" "${home_opts}" SBT_OPTS="${sample_opts}")"
-grep -qxF -- 'SBT_OPTS=-Dconfig.override_with_env_vars=true -Xmx2g' <<<"${out_opts}" ||
-  fail "expected cache path flags stripped from SBT_OPTS in read-only mode, got: ${out_opts}"
-printf 'PASS: cache path flags are stripped from SBT_OPTS for a read-only cache\n'
+grep -qxF -- 'SBT_OPTS=-Dconfig.override_with_env_vars=true -Dsbt.ivy.home=/home/nonroot/.ivy2 -Duser.home=/home/nonroot -Xmx2g' <<<"${out_opts}" ||
+  fail "expected only /home/nonroot image cache flags stripped from SBT_OPTS in read-only mode, got: ${out_opts}"
+printf 'PASS: only image /home/nonroot cache flags are stripped from SBT_OPTS for a read-only cache\n'
+
+custom_opts="-Dsbt.global.base=/cache/sbt -Dsbt.ivy.home=/cache/ivy -Duser.home=/cache/home -Dcoursier.cache=/home/nonroot/.cache/coursier/v1 -Xmx2g"
+home_custom="${tmpdir}/home-custom"
+mkdir -p "${home_custom}"
+out_custom="$(run "${cache}" "${home_custom}" SBT_OPTS="${custom_opts}")"
+grep -qxF -- 'SBT_OPTS=-Dsbt.global.base=/cache/sbt -Dsbt.ivy.home=/cache/ivy -Duser.home=/cache/home -Xmx2g' <<<"${out_custom}" ||
+  fail "expected user custom cache paths preserved in SBT_OPTS, got: ${out_custom}"
+printf 'PASS: user custom cache paths in SBT_OPTS are preserved for a read-only cache\n'
+
+multiline_opts=$'-Dconfig.override_with_env_vars=true   -Dsbt.boot.directory=/home/nonroot/.sbt/boot\n  -Dsbt.global.base=/home/nonroot/.sbt\t-Dcoursier.cache=/home/nonroot/.cache/coursier/v1\n  -Xmx2g -XX:+UseG1GC'
+home_multi="${tmpdir}/home-multi"
+mkdir -p "${home_multi}"
+out_multi="$(run "${cache}" "${home_multi}" SBT_OPTS="${multiline_opts}")"
+grep -qxF -- 'SBT_OPTS=-Dconfig.override_with_env_vars=true -Xmx2g -XX:+UseG1GC' <<<"${out_multi}" ||
+  fail "expected multi-line SBT_OPTS stripped cleanly, got: ${out_multi}"
+printf 'PASS: multi-line and multi-space SBT_OPTS are stripped cleanly\n'
+
+only_cache_opts="-Dsbt.boot.directory=/home/nonroot/.sbt/boot -Dsbt.global.base=/home/nonroot/.sbt -Dcoursier.cache=/home/nonroot/.cache/coursier/v1"
+home_empty="${tmpdir}/home-empty"
+mkdir -p "${home_empty}"
+out_empty="$(run "${cache}" "${home_empty}" SBT_OPTS="${only_cache_opts}")"
+grep -qxF -- 'SBT_OPTS=' <<<"${out_empty}" ||
+  fail "expected SBT_OPTS empty when only image cache flags were set, got: ${out_empty}"
+printf 'PASS: SBT_OPTS becomes empty cleanly when only image cache flags are set\n'
 
 writable_cache="$(new_cache writable-opts)"
 home_wopts="${tmpdir}/home-wopts"

@@ -135,7 +135,7 @@ sigterm_cid="$(docker run -d --network=none "$IMAGE" "${sigterm_cmd}" 2>/dev/nul
 sigterm_ready=false
 if [[ -n "${sigterm_cid}" ]]; then
   for _ in $(seq 1 40); do
-    if docker logs "${sigterm_cid}" 2>&1 | grep -qF 'READY'; then
+    if grep -qF 'READY' < <(docker logs "${sigterm_cid}" 2>&1); then
       sigterm_ready=true
       break
     fi

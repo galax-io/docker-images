@@ -22,6 +22,23 @@ needs_copy() {
     [[ -n "${HOME:-}" ]] && writable "${HOME}" && [[ ! "${HOME}/.sbt" -ef "${shared}/.sbt" ]]
 }
 
+strip_cache_opts() {
+  local -a tokens=() kept=()
+  local tok
+  IFS=$' \t\r\n' read -r -d '' -a tokens < <(printf '%s' "$1") || true
+  for tok in "${tokens[@]}"; do
+    case "${tok}" in
+      -Dsbt.boot.directory=/home/nonroot | -Dsbt.boot.directory=/home/nonroot/* | \
+        -Dsbt.global.base=/home/nonroot | -Dsbt.global.base=/home/nonroot/* | \
+        -Dcoursier.cache=/home/nonroot | -Dcoursier.cache=/home/nonroot/*) ;;
+      *) kept+=("${tok}") ;;
+    esac
+  done
+  if ((${#kept[@]} > 0)); then
+    printf '%s' "${kept[*]}"
+  fi
+}
+
 if ! needs_copy; then
   exec "${launcher}" "$@"
 fi
@@ -38,6 +55,10 @@ fi
 export COURSIER_CACHE="${HOME}/.cache/coursier/v1"
 export SBT_HOME="${HOME}/.sbt"
 export JAVA_HOME="${JAVA_HOME:-/opt/java/openjdk}"
+if [[ -n "${SBT_OPTS:-}" ]]; then
+  SBT_OPTS="$(strip_cache_opts "${SBT_OPTS}")"
+  export SBT_OPTS
+fi
 
 exec "${launcher}" \
   -Dconfig.override_with_env_vars=true \

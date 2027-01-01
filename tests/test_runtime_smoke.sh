@@ -104,12 +104,14 @@ if [[ "${TOOL}" == "sbt" ]]; then
   fi
 fi
 
-# Test 7 (sbt): with a read-only root filesystem the warmed cache is copied into HOME
 if [[ "${TOOL}" == "sbt" ]]; then
-  if docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp "$IMAGE" "sbt --version && test -f /tmp/.sbt/.seeded" >/dev/null 2>&1; then
-    pass "read-only cache is copied into HOME"
+  sbt_fixture="$(CDPATH='' cd "$(dirname "$0")" && pwd)/fixtures/sbt"
+  if docker run --rm --network=none --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp \
+    -v "${sbt_fixture}:/fixture:ro" "$IMAGE" \
+    "cp -R /fixture /tmp/project && cd /tmp/project && sbt 'Gatling / compile' && test -f /tmp/.sbt/.seeded" >/dev/null 2>&1; then
+    pass "read-only root compiles sbt project with copied cache"
   else
-    fail "expected sbt to copy the read-only cache into HOME"
+    fail "expected sbt to compile offline on a read-only root with HOME=/tmp"
   fi
 fi
 

@@ -26,9 +26,9 @@ case "${1:-}" in
   pull) exit 0 ;;
   run)
     shift
-    while [[ "${1:-}" == --* ]]; do
+    while [[ "${1:-}" == -* ]]; do
       case "$1" in
-        --tmpfs | --env) shift 2 ;;
+        --tmpfs | --env | -v) shift 2 ;;
         *) shift ;;
       esac
     done
@@ -41,7 +41,7 @@ case "${1:-}" in
       "gradle --version") [[ "${MOCK_TOOL:-sbt}" == "gradle" ]] && echo "Gradle 8.14.9" || exit 1 ;;
       "exit 0") exit 0 ;;
       "stat -c '%a' /home/nonroot") echo "${MOCK_HOME_MODE:-1777}" ;;
-      "sbt --version && test -f /tmp/.sbt/.seeded") exit "${MOCK_SEED_STATUS:-0}" ;;
+      "cp -R /fixture /tmp/project && cd /tmp/project && sbt 'Gatling / compile' && test -f /tmp/.sbt/.seeded") exit "${MOCK_SEED_STATUS:-0}" ;;
       "java --version") printf 'openjdk %s 2026-10-20\nOpenJDK Runtime Environment\n' "${MOCK_JAVA_VER:-21.0.9}" ;;
       "stat -L -c '%u:%g' /home/nonroot/.sbt /home/nonroot/.cache")
         printf '%s\n%s\n' "${MOCK_CACHE_OWNER:-65532:65532}" "${MOCK_CACHE_OWNER:-65532:65532}"

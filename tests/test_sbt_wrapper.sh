@@ -21,6 +21,7 @@ cat >"${launcher}" <<'STUB'
 #!/usr/bin/env bash
 printf 'arg:%s\n' "$@"
 printf 'COURSIER_CACHE=%s\n' "${COURSIER_CACHE:-}"
+printf 'SBT_OPTS=%s\n' "${SBT_OPTS:-}"
 STUB
 chmod +x "${launcher}"
 
@@ -39,7 +40,7 @@ run() { # cache, home, then VAR=value pairs
     bash "${SCRIPT}" compile 'testOnly a.B'
 }
 
-passthrough=$'arg:compile\narg:testOnly a.B\nCOURSIER_CACHE='
+passthrough=$'arg:compile\narg:testOnly a.B\nCOURSIER_CACHE=\nSBT_OPTS='
 
 cache="$(new_cache writable)"
 home="${tmpdir}/home-writable"
@@ -68,7 +69,7 @@ printf 'PASS: a seeded HOME is copied once\n'
 
 own="${tmpdir}/own-coursier"
 mkdir -p "${own}" "${tmpdir}/home-own"
-[[ "$(run "${cache}" "${tmpdir}/home-own" COURSIER_CACHE="${own}")" == "${passthrough}${own}" ]] || fail "a writable COURSIER_CACHE of the caller must win"
+[[ "$(run "${cache}" "${tmpdir}/home-own" COURSIER_CACHE="${own}")" == $'arg:compile\narg:testOnly a.B\nCOURSIER_CACHE='"${own}"$'\nSBT_OPTS=' ]] || fail "a writable COURSIER_CACHE of the caller must win"
 printf 'PASS: a writable COURSIER_CACHE of the caller is left alone\n'
 
 mkdir -p "${tmpdir}/home-readonly"
@@ -80,3 +81,19 @@ mkdir -p "${tmpdir}/home-linked"
 ln -s "${cache}/.sbt" "${tmpdir}/home-linked/.sbt"
 [[ "$(run "${cache}" "${tmpdir}/home-linked")" == "${passthrough}" ]] || fail "the image's own HOME must not be copied onto itself"
 printf 'PASS: a HOME that links to the cache is not copied onto itself\n'
+
+sample_opts="-Dconfig.override_with_env_vars=true -Dsbt.boot.directory=/home/nonroot/.sbt/boot -Dsbt.global.base=/home/nonroot/.sbt -Dsbt.ivy.home=/home/nonroot/.ivy2 -Dcoursier.cache=/home/nonroot/.cache/coursier/v1 -Duser.home=/home/nonroot -Xmx2g"
+home_opts="${tmpdir}/home-opts"
+mkdir -p "${home_opts}"
+out_opts="$(run "${cache}" "${home_opts}" SBT_OPTS="${sample_opts}")"
+grep -qxF -- 'SBT_OPTS=-Dconfig.override_with_env_vars=true -Xmx2g' <<<"${out_opts}" ||
+  fail "expected cache path flags stripped from SBT_OPTS in read-only mode, got: ${out_opts}"
+printf 'PASS: cache path flags are stripped from SBT_OPTS for a read-only cache\n'
+
+writable_cache="$(new_cache writable-opts)"
+home_wopts="${tmpdir}/home-wopts"
+mkdir -p "${home_wopts}"
+out_wopts="$(run "${writable_cache}" "${home_wopts}" SBT_OPTS="${sample_opts}")"
+grep -qxF -- "SBT_OPTS=${sample_opts}" <<<"${out_wopts}" ||
+  fail "expected SBT_OPTS untouched for a writable cache, got: ${out_wopts}"
+printf 'PASS: SBT_OPTS is untouched for a writable cache\n'

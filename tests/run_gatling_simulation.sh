@@ -24,7 +24,7 @@ case "${TOOL}" in
 esac
 
 # The checkout belongs to another user than the image's 65532, so the build runs in a copy. The image's ENTRYPOINT is
-# `/bin/bash -c`: the whole command is its one argument.
+# `/usr/local/bin/runtime-entrypoint.sh`: a single argument runs as a shell command string.
 fixture="$(CDPATH='' cd "$(dirname "$0")" && pwd)/fixtures/${TOOL}"
 docker run --rm --network=none -v "${fixture}:/fixture:ro" "${IMAGE}" "
   set -euo pipefail

@@ -26,7 +26,7 @@ case "${1:-}" in
   pull) exit 0 ;;
   run)
     shift
-    while [[ "${1:-}" == --* || "${1:-}" == -d ]]; do
+    while [[ "${1:-}" == --* || "${1:-}" == -d || "${1:-}" == -i ]]; do
       case "$1" in
         --tmpfs | --env | --network) shift 2 ;;
         *) shift ;;
@@ -36,6 +36,13 @@ case "${1:-}" in
     cmd="${1:-}"
     case "${cmd}" in
       *SigTermProbe.java*) echo "cid-sigterm" ;;
+      "cat")
+        if [[ "${MOCK_STDIN_OK:-1}" == "1" ]]; then
+          cat
+        else
+          exit 0
+        fi
+        ;;
       "id -u") echo "65532" ;;
       "sbt --version") [[ "${MOCK_TOOL:-sbt}" == "sbt" ]] && echo "sbt 1.13.2" || exit 1 ;;
       "mvn --version") [[ "${MOCK_TOOL:-sbt}" == "maven" ]] && echo "Apache Maven 3.9.16" || exit 1 ;;
@@ -62,8 +69,26 @@ case "${1:-}" in
       printf 'SHUTDOWN_HOOK_RAN\n'
     fi
     ;;
-  kill) exit 0 ;;
-  wait) echo "${MOCK_SIGTERM_RC:-143}" ;;
+  kill)
+    sig=""
+    for arg in "$@"; do
+      case "${arg}" in
+        --signal=*) sig="${arg#--signal=}" ;;
+      esac
+    done
+    printf '%s\n' "${sig}" >"${MOCK_STATE:-/tmp/mock-sig}"
+    exit 0
+    ;;
+  wait)
+    sig=""
+    if [[ -f "${MOCK_STATE:-/tmp/mock-sig}" ]]; then
+      sig="$(cat "${MOCK_STATE:-/tmp/mock-sig}")"
+    fi
+    case "${sig}" in
+      SIGINT) echo "${MOCK_SIGINT_RC:-130}" ;;
+      *) echo "${MOCK_SIGTERM_RC:-143}" ;;
+    esac
+    ;;
   rm) exit 0 ;;
 esac
 EOF
@@ -114,3 +139,13 @@ if PATH="${mockbin}:/usr/bin:/bin" MOCK_SIGTERM_HOOK=0 bash "${SCRIPT}" "example
   fail "expected missing shutdown hook output on SIGTERM to fail"
 fi
 printf 'PASS: SIGTERM must run the JVM shutdown hook\n'
+
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_STATE="${tmpdir}/sig" MOCK_SIGINT_RC=137 bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected SIGINT exit code other than 130 to fail"
+fi
+printf 'PASS: SIGINT must exit 130\n'
+
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_STDIN_OK=0 bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected broken stdin pipe to fail"
+fi
+printf 'PASS: stdin pipe must stay open\n'

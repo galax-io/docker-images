@@ -131,31 +131,45 @@ public class SigTermProbe {
 }
 JAVA
 cd /tmp && java /tmp/SigTermProbe.java'
-sigterm_cid="$(docker run -d --network=none "$IMAGE" "${sigterm_cmd}" 2>/dev/null || true)"
-sigterm_ready=false
-if [[ -n "${sigterm_cid}" ]]; then
-  for _ in $(seq 1 40); do
-    if grep -qF 'READY' < <(docker logs "${sigterm_cid}" 2>&1); then
-      sigterm_ready=true
-      break
-    fi
-    sleep 0.25
-  done
-fi
-if ${sigterm_ready}; then
-  docker kill --signal=SIGTERM "${sigterm_cid}" >/dev/null 2>&1 || true
-  sigterm_rc="$(docker wait "${sigterm_cid}" 2>/dev/null || echo 'err')"
-  sigterm_logs="$(docker logs "${sigterm_cid}" 2>&1 || true)"
-  docker rm -f "${sigterm_cid}" >/dev/null 2>&1 || true
-  sigterm_cid=""
-  if [[ "${sigterm_rc}" == "143" && "${sigterm_logs}" == *"SHUTDOWN_HOOK_RAN"* ]]; then
-    pass "SIGTERM forwards to JVM, runs shutdown hook, and exits 143"
-  else
-    fail "expected SIGTERM exit 143 with SHUTDOWN_HOOK_RAN, got rc=${sigterm_rc} logs=${sigterm_logs}"
-  fi
+stdin_out="$(printf 'stdin-ok\n' | docker run --rm -i "$IMAGE" "cat" 2>/dev/null || true)"
+if [[ "${stdin_out}" == "stdin-ok" ]]; then
+  pass "stdin pipe stays open through runtime entrypoint"
 else
-  fail "SIGTERM probe JVM did not become ready"
+  fail "expected stdin-ok through runtime entrypoint, got: ${stdin_out}"
 fi
+
+check_signal() {
+  local sig="$1" expected_rc="$2"
+  local cid="" ready=false rc logs
+  cid="$(docker run -d --network=none "$IMAGE" "${sigterm_cmd}" 2>/dev/null || true)"
+  sigterm_cid="${cid}"
+  if [[ -n "${cid}" ]]; then
+    for _ in $(seq 1 40); do
+      if grep -qF 'READY' < <(docker logs "${cid}" 2>&1); then
+        ready=true
+        break
+      fi
+      sleep 0.25
+    done
+  fi
+  if ${ready}; then
+    docker kill --signal="${sig}" "${cid}" >/dev/null 2>&1 || true
+    rc="$(docker wait "${cid}" 2>/dev/null || echo 'err')"
+    logs="$(docker logs "${cid}" 2>&1 || true)"
+    docker rm -f "${cid}" >/dev/null 2>&1 || true
+    sigterm_cid=""
+    if [[ "${rc}" == "${expected_rc}" && "${logs}" == *"SHUTDOWN_HOOK_RAN"* ]]; then
+      pass "${sig} forwards to JVM, runs shutdown hook, and exits ${expected_rc}"
+    else
+      fail "expected ${sig} exit ${expected_rc} with SHUTDOWN_HOOK_RAN, got rc=${rc} logs=${logs}"
+    fi
+  else
+    fail "${sig} probe JVM did not become ready"
+  fi
+}
+
+check_signal SIGTERM 143
+check_signal SIGINT 130
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

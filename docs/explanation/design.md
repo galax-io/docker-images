@@ -20,7 +20,7 @@ This repository does not build distroless or minimal-userspace images. The `sbt`
 
 ## Why runtime images are thin wrappers over builder images
 
-`gatling-runtime.Dockerfile` is a pass-through layer over `gatling-{sbt,maven,gradle}-builder`. Rather than duplicating build-tool installation or dependency warmup, each runtime image inherits its parent builder's warmed caches (Coursier/`.sbt`, `.m2`, or `.gradle`) and adds only `ENV BUILDER_TOOL`, `ENTRYPOINT ["/bin/bash", "-c"]`, and a usage-hint `CMD`.
+`gatling-runtime.Dockerfile` is a pass-through layer over `gatling-{sbt,maven,gradle}-builder`. Rather than duplicating build-tool installation or dependency warmup, each runtime image inherits its parent builder's warmed caches (Coursier/`.sbt`, `.m2`, or `.gradle`) and adds only `ENV BUILDER_TOOL`, `ENTRYPOINT ["/usr/local/bin/runtime-entrypoint.sh"]` (for signal forwarding while preserving the single-string shell contract and direct multi-arg execution), and a usage-hint `CMD`.
 
 Splitting the chain into **builder**, **runtime**, and **debug** lets consumers separate concerns:
 

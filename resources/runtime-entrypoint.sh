@@ -7,19 +7,26 @@
 set -euo pipefail
 
 if [[ $# -eq 0 ]]; then
-  exit 0
+  echo "Usage: runtime-entrypoint.sh <shell-command | command [args...]>" >&2
+  exit 2
 fi
 
-use_setsid=false
-if command -v setsid >/dev/null 2>&1; then
-  use_setsid=true
+if [[ -t 0 ]]; then
+  if [[ $# -eq 1 ]]; then
+    exec /bin/bash -c "$1"
+  fi
+  exec "$@"
 fi
 
 child=""
+received_sig=""
 
 # shellcheck disable=SC2329
 forward() {
   local sig="$1"
+  if [[ -z "${received_sig}" ]]; then
+    received_sig="${sig}"
+  fi
   if [[ -n "${child}" ]]; then
     kill "-${sig}" -- "-${child}" 2>/dev/null || kill "-${sig}" "${child}" 2>/dev/null || true
   fi
@@ -29,24 +36,15 @@ trap 'forward TERM' TERM
 trap 'forward INT' INT
 
 set +e
-if [[ "${use_setsid}" == "true" ]]; then
-  if [[ $# -eq 1 ]]; then
-    # shellcheck disable=SC2016
-    setsid /bin/bash -c 'trap : TERM INT; eval "$1"' _ "$1" &
-  else
-    setsid "$@" &
-  fi
+set -m
+if [[ $# -eq 1 ]]; then
+  # shellcheck disable=SC2016
+  /bin/bash -c 'trap "exit 143" TERM; trap "exit 130" INT; cmd=$1; shift; eval "$cmd"' bash "$1" &
 else
-  set -m
-  if [[ $# -eq 1 ]]; then
-    # shellcheck disable=SC2016
-    /bin/bash -c 'trap : TERM INT; eval "$1"' _ "$1" &
-  else
-    "$@" &
-  fi
-  set +m
+  "$@" &
 fi
 child=$!
+set +m
 
 status=0
 while true; do
@@ -56,4 +54,17 @@ while true; do
     break
   fi
 done
+
+if [[ -n "${received_sig}" ]]; then
+  while kill -0 -- "-${child}" 2>/dev/null; do
+    sleep 0.05
+  done
+  if [[ "${status}" -eq 0 ]]; then
+    case "${received_sig}" in
+      TERM) status=143 ;;
+      INT) status=130 ;;
+    esac
+  fi
+fi
+
 exit "${status}"

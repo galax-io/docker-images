@@ -1,6 +1,6 @@
 # Run a Gatling project in a runtime image
 
-Pin an immutable `<java>-<version>` release tag (such as `21-0.12.0`) in CI and production. The runtime entrypoint accepts a single quoted shell command (without `-c` or `bash -c`) and forwards `SIGTERM`/`SIGINT` to the command's process group so JVM shutdown hooks finish before exit.
+Pin an immutable `<java>-<version>` release tag (such as `21-0.12.0`) in CI and production. The runtime entrypoint (`/usr/local/bin/runtime-entrypoint.sh`) accepts either a single quoted shell command (without `-c` or `bash -c`) or direct command arguments (for example `docker run --rm <image> java -version` or `docker run -it <image> bash`), keeps stdin open, and forwards `SIGTERM`/`SIGINT` to the command's process group so JVM shutdown hooks finish before exit. With an interactive TTY it replaces itself via `exec`.
 
 Ensure the mounted project directory (or its output directory) is writable by UID/GID `65532`.
 

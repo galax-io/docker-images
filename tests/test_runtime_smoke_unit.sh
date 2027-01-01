@@ -26,15 +26,16 @@ case "${1:-}" in
   pull) exit 0 ;;
   run)
     shift
-    while [[ "${1:-}" == --* ]]; do
+    while [[ "${1:-}" == --* || "${1:-}" == -d ]]; do
       case "$1" in
-        --tmpfs | --env) shift 2 ;;
+        --tmpfs | --env | --network) shift 2 ;;
         *) shift ;;
       esac
     done
-    shift # image
+    shift
     cmd="${1:-}"
     case "${cmd}" in
+      *SigTermProbe.java*) echo "cid-sigterm" ;;
       "id -u") echo "65532" ;;
       "sbt --version") [[ "${MOCK_TOOL:-sbt}" == "sbt" ]] && echo "sbt 1.13.2" || exit 1 ;;
       "mvn --version") [[ "${MOCK_TOOL:-sbt}" == "maven" ]] && echo "Apache Maven 3.9.16" || exit 1 ;;
@@ -55,6 +56,15 @@ case "${1:-}" in
       *) exit 1 ;;
     esac
     ;;
+  logs)
+    printf 'READY\n'
+    if [[ "${MOCK_SIGTERM_HOOK:-1}" == "1" ]]; then
+      printf 'SHUTDOWN_HOOK_RAN\n'
+    fi
+    ;;
+  kill) exit 0 ;;
+  wait) echo "${MOCK_SIGTERM_RC:-143}" ;;
+  rm) exit 0 ;;
 esac
 EOF
 chmod +x "${mockbin}/docker"
@@ -94,3 +104,13 @@ if PATH="${mockbin}:/usr/bin:/bin" MOCK_HOME_MODE=755 bash "${SCRIPT}" "example/
   fail "expected an sbt image whose home is closed to other users to fail"
 fi
 printf 'PASS: an sbt image must keep its home open to any user\n'
+
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_SIGTERM_RC=137 bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected SIGTERM exit code other than 143 to fail"
+fi
+printf 'PASS: SIGTERM must exit 143\n'
+
+if PATH="${mockbin}:/usr/bin:/bin" MOCK_SIGTERM_HOOK=0 bash "${SCRIPT}" "example/runtime:21-local" "21" >/dev/null 2>&1; then
+  fail "expected missing shutdown hook output on SIGTERM to fail"
+fi
+printf 'PASS: SIGTERM must run the JVM shutdown hook\n'

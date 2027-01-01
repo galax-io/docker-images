@@ -1,6 +1,6 @@
 # Run a Gatling project in a runtime image
 
-Pin an immutable `<java>-<version>` release tag (such as `21-0.12.0`) in CI and production. Because runtime images use `ENTRYPOINT ["/bin/bash", "-c"]`, pass the entire shell command as a single quoted string—do not prefix it with `-c` or `bash -c`.
+Pin an immutable `<java>-<version>` release tag (such as `21-0.12.0`) in CI and production. The runtime entrypoint accepts a single quoted shell command (without `-c` or `bash -c`) and forwards `SIGTERM`/`SIGINT` to the command's process group so JVM shutdown hooks finish before exit.
 
 Ensure the mounted project directory (or its output directory) is writable by UID/GID `65532`.
 

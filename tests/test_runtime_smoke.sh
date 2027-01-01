@@ -104,13 +104,57 @@ if [[ "${TOOL}" == "sbt" ]]; then
   fi
 fi
 
-# Test 7 (sbt): with a read-only root filesystem the warmed cache is copied into HOME
 if [[ "${TOOL}" == "sbt" ]]; then
   if docker run --rm --read-only --tmpfs /tmp:rw,exec --env HOME=/tmp "$IMAGE" "sbt --version && test -f /tmp/.sbt/.seeded" >/dev/null 2>&1; then
     pass "read-only cache is copied into HOME"
   else
     fail "expected sbt to copy the read-only cache into HOME"
   fi
+fi
+
+sigterm_cid=""
+cleanup_sigterm() {
+  if [[ -n "${sigterm_cid}" ]]; then
+    docker rm -f "${sigterm_cid}" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup_sigterm EXIT INT TERM
+
+sigterm_cmd='cat > /tmp/SigTermProbe.java <<'\''JAVA'\''
+public class SigTermProbe {
+  public static void main(String[] args) throws Exception {
+    Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("SHUTDOWN_HOOK_RAN")));
+    System.out.println("READY");
+    System.out.flush();
+    Thread.sleep(60000);
+  }
+}
+JAVA
+cd /tmp && java /tmp/SigTermProbe.java'
+sigterm_cid="$(docker run -d --network=none "$IMAGE" "${sigterm_cmd}" 2>/dev/null || true)"
+sigterm_ready=false
+if [[ -n "${sigterm_cid}" ]]; then
+  for _ in $(seq 1 40); do
+    if docker logs "${sigterm_cid}" 2>&1 | grep -qF 'READY'; then
+      sigterm_ready=true
+      break
+    fi
+    sleep 0.25
+  done
+fi
+if ${sigterm_ready}; then
+  docker kill --signal=SIGTERM "${sigterm_cid}" >/dev/null 2>&1 || true
+  sigterm_rc="$(docker wait "${sigterm_cid}" 2>/dev/null || echo 'err')"
+  sigterm_logs="$(docker logs "${sigterm_cid}" 2>&1 || true)"
+  docker rm -f "${sigterm_cid}" >/dev/null 2>&1 || true
+  sigterm_cid=""
+  if [[ "${sigterm_rc}" == "143" && "${sigterm_logs}" == *"SHUTDOWN_HOOK_RAN"* ]]; then
+    pass "SIGTERM forwards to JVM, runs shutdown hook, and exits 143"
+  else
+    fail "expected SIGTERM exit 143 with SHUTDOWN_HOOK_RAN, got rc=${sigterm_rc} logs=${sigterm_logs}"
+  fi
+else
+  fail "SIGTERM probe JVM did not become ready"
 fi
 
 echo ""

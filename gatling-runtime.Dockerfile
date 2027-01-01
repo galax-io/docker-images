@@ -28,5 +28,7 @@ ARG BUILDER_TOOL
 
 ENV BUILDER_TOOL=${BUILDER_TOOL}
 
-ENTRYPOINT ["/bin/bash", "-c"]
+COPY --link --chmod=0755 resources/runtime-entrypoint.sh /usr/local/bin/runtime-entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/runtime-entrypoint.sh"]
 CMD ["echo \"Run: docker run <image> '<command>' (e.g. 'sbt Gatling/test', 'mvn gatling:test', 'gradle gatlingRun')\""]

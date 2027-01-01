@@ -50,7 +50,7 @@ check() {
   fi
 }
 
-# A runtime image's ENTRYPOINT is `/bin/bash -c`, so its command is one argument; the other images take it as it is.
+# A runtime image's ENTRYPOINT is `/usr/local/bin/runtime-entrypoint.sh`, so a single argument runs as a shell command string; the other images take it as it is.
 in_image() {
   case "${IMAGE_TYPE}" in
     *-runtime) timeout 60 docker run --rm "${IMAGE_REF}" "$*" ;;

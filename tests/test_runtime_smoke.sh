@@ -116,6 +116,65 @@ if [[ "${TOOL}" == "sbt" ]]; then
   fi
 fi
 
+sigterm_cid=""
+cleanup_sigterm() {
+  if [[ -n "${sigterm_cid}" ]]; then
+    docker rm -f "${sigterm_cid}" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup_sigterm EXIT INT TERM
+
+sigterm_cmd='cat > /tmp/SigTermProbe.java <<'\''JAVA'\''
+public class SigTermProbe {
+  public static void main(String[] args) throws Exception {
+    Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("SHUTDOWN_HOOK_RAN")));
+    System.out.println("READY");
+    System.out.flush();
+    Thread.sleep(60000);
+  }
+}
+JAVA
+cd /tmp && java /tmp/SigTermProbe.java'
+stdin_out="$(printf 'stdin-ok\n' | docker run --rm -i "$IMAGE" "cat" 2>/dev/null || true)"
+if [[ "${stdin_out}" == "stdin-ok" ]]; then
+  pass "stdin pipe stays open through runtime entrypoint"
+else
+  fail "expected stdin-ok through runtime entrypoint, got: ${stdin_out}"
+fi
+
+check_signal() {
+  local sig="$1" expected_rc="$2"
+  local cid="" ready=false rc logs
+  cid="$(docker run -d --network=none "$IMAGE" "${sigterm_cmd}" 2>/dev/null || true)"
+  sigterm_cid="${cid}"
+  if [[ -n "${cid}" ]]; then
+    for _ in $(seq 1 40); do
+      if grep -qF 'READY' < <(docker logs "${cid}" 2>&1); then
+        ready=true
+        break
+      fi
+      sleep 0.25
+    done
+  fi
+  if ${ready}; then
+    docker kill --signal="${sig}" "${cid}" >/dev/null 2>&1 || true
+    rc="$(docker wait "${cid}" 2>/dev/null || echo 'err')"
+    logs="$(docker logs "${cid}" 2>&1 || true)"
+    docker rm -f "${cid}" >/dev/null 2>&1 || true
+    sigterm_cid=""
+    if [[ "${rc}" == "${expected_rc}" && "${logs}" == *"SHUTDOWN_HOOK_RAN"* ]]; then
+      pass "${sig} forwards to JVM, runs shutdown hook, and exits ${expected_rc}"
+    else
+      fail "expected ${sig} exit ${expected_rc} with SHUTDOWN_HOOK_RAN, got rc=${rc} logs=${logs}"
+    fi
+  else
+    fail "${sig} probe JVM did not become ready"
+  fi
+}
+
+check_signal SIGTERM 143
+check_signal SIGINT 130
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

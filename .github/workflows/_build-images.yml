@@ -92,6 +92,7 @@ jobs:
             tests/test_pull_request_build.sh \
             tests/test_run_demo_simulations.sh \
             tests/test_run_gatling_simulation.sh \
+            tests/test_runtime_entrypoint.sh \
             tests/test_runtime_smoke_unit.sh \
             tests/test_sbt_warmup.sh \
             tests/test_update_pins.sh \

@@ -55,7 +55,7 @@ Built from `gatling-runtime.Dockerfile` as a pass-through wrapper on top of the 
 - **Build arguments:** `BUILDER_IMAGE` (default `galaxioteam/gatling-sbt-builder`), `BUILDER_TOOL` (default `sbt`), `BUILDER_VERSION` (required)
 - **Added environment:** `BUILDER_TOOL=${BUILDER_TOOL}`
 - **Inherited state:** JDK, build tool, `galaxio` CLI, warmed caches, `WORKDIR /home/nonroot`, `USER nonroot:nonroot` (`65532:65532`)
-- **Entrypoint:** `["/bin/bash", "-c"]` — pass the shell command as a single string argument
+- **Entrypoint:** `["/usr/local/bin/runtime-entrypoint.sh"]` — pass a single shell command string or direct command arguments (`SIGTERM`/`SIGINT` forwarded to the process group; interactive TTY runs `exec`)
 - **Default `CMD`:** prints a usage hint only; no simulation project is bundled in the image
 
 ### Debug images (`gatling-{sbt,maven,gradle}-debug`)
@@ -64,7 +64,7 @@ Built from `gatling-debug.Dockerfile` on top of the matching `gatling-{sbt,maven
 
 - **Build arguments:** `RUNTIME_IMAGE` (default `galaxioteam/gatling-sbt-runtime`), `RUNTIME_VERSION` (required)
 - **Added utilities:** `git`, `jq`, `nc` (`netcat` symlink), `ps` (`procps`) copied with their shared libraries (`curl` is already in `base-jdk`; `git` is already in the sbt images)
-- **Inherited state:** identical `ENTRYPOINT ["/bin/bash", "-c"]`, `CMD`, `USER nonroot:nonroot` (`65532:65532`), and warmed caches from the parent runtime image
+- **Inherited state:** identical `ENTRYPOINT ["/usr/local/bin/runtime-entrypoint.sh"]`, `CMD`, `USER nonroot:nonroot` (`65532:65532`), and warmed caches from the parent runtime image
 
 ## Writable paths for read-only root filesystems
 

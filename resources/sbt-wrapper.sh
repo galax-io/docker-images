@@ -32,7 +32,7 @@ strip_cache_opts() {
       *) kept+=("${tok}") ;;
     esac
   done
-  if (( ${#kept[@]} > 0 )); then
+  if ((${#kept[@]} > 0)); then
     printf '%s' "${kept[*]}"
   fi
 }

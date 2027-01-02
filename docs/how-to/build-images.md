@@ -59,8 +59,8 @@ Build the chain in order, matching `JAVA_VERSION` and `BASE_VERSION` across depe
      --build-arg BUILDER_TOOL=sbt \
      --build-arg JAVA_VERSION=21 \
      --build-arg BASE_VERSION=local \
-     --build-arg GALAXIO_CLI_VERSION=0.26.0 \
-     --build-arg GALAXIO_CLI_CHECKSUM=7414344b5b79f894ef9544da1939aebdf4500c4b3ceb5c986d8058108c5206a6 \
+     --build-arg GALAXIO_CLI_VERSION=0.27.1 \
+     --build-arg GALAXIO_CLI_CHECKSUM=ac660eb5a97cb088547c024e34b89215db81463b02116a6bdfe0a8c4b4c1f1e2 \
      -f gatling-builder.Dockerfile \
      -t galaxioteam/gatling-sbt-builder:21-local .
    ```

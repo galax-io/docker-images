@@ -622,14 +622,14 @@ run_pinned_default_ref_case() {
     GALAXIO_TEMPLATES_REF="" \
     GALAXIO_TEMPLATES_ARCHIVE_URL=""
 
-  assert_file_contains "${log_file}" "https://github.com/galax-io/templates-gatling/archive/refs/tags/v0.17.1.tar.gz"
+  assert_file_contains "${log_file}" "https://github.com/galax-io/templates-gatling/archive/refs/tags/v0.17.3.tar.gz"
   if grep -F -- 'refs/heads/main' "${log_file}" >/dev/null 2>&1; then
     fail "expected pinned tag URL instead of refs/heads/main"
   fi
 
   rm -rf "${tmpdir}"
   trap - EXIT INT TERM
-  printf 'PASS: default templates ref is pinned to tag v0.17.1\n'
+  printf 'PASS: default templates ref is pinned to tag v0.17.3\n'
 }
 
 run_case "local bootstrap defaults" "" "gatling/scala-sbt" "https://example.invalid/templates-gatling.tar.gz" "local:./warmup-registry"

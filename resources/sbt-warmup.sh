@@ -133,7 +133,7 @@ default_templates_ref() {
       printf '%s\n' "v0.13.0"
       ;;
     *)
-      printf '%s\n' "v0.17.1"
+      printf '%s\n' "v0.17.3"
       ;;
   esac
 }

@@ -14,12 +14,12 @@ ARG SCALA_VERSION=2.13.18
 # SHA256 checksum of Scala binary release for verification.
 ARG SCALA_CHECKSUM=1834d09fd5c78ec77e9a933ab76c724280a8ec9595a332a6112823787a9ac3e6
 ARG GATLING_SBT_VERSION=4.18.1
-ARG PICATINNY_VERSION=1.31.0
-ARG GALAXIO_CLI_VERSION=0.26.0
+ARG PICATINNY_VERSION=1.32.1
+ARG GALAXIO_CLI_VERSION=0.27.1
 # SHA256 checksum of galaxio-cli binary release for verification.
 # See: https://github.com/galax-io/galaxio-cli/releases/download/v${GALAXIO_CLI_VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=7414344b5b79f894ef9544da1939aebdf4500c4b3ceb5c986d8058108c5206a6
-ARG GALAXIO_CLI_CHECKSUM_ARM64=d31b4c81c44f009f81bbc514843c3ace9a98c7cea8282e0202ca3dd1e5962a41
+ARG GALAXIO_CLI_CHECKSUM=ac660eb5a97cb088547c024e34b89215db81463b02116a6bdfe0a8c4b4c1f1e2
+ARG GALAXIO_CLI_CHECKSUM_ARM64=5503b16707a0ca486d35e1f8008d51234a4ec7cf72fd8912478564f015432b0e
 
 # Maven warmup stage: caches are JVM artifacts, so it runs on the build platform rather than under emulation.
 FROM --platform=$BUILDPLATFORM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS warmup-maven-17

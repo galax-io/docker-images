@@ -5,7 +5,7 @@
 # (sbt, mvn, gradle launcher scripts) need coreutils (uname, dirname, basename, etc.)
 # that are absent in distroless images.
 ARG JAVA_VERSION=21
-ARG GALAXIO_CLI_VERSION=0.26.0
+ARG GALAXIO_CLI_VERSION=0.27.1
 
 FROM eclipse-temurin:17-jdk-jammy@sha256:163b4478e9f04b27dfa6e0c598fe27727b7bf79b75acd2638cff9d264c258735 AS jdk-17
 FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS jdk-21
@@ -36,8 +36,8 @@ ARG TARGETARCH
 ARG GALAXIO_CLI_VERSION
 # SHA256 checksums of the galaxio-cli release tar.gz per architecture. Verified before installation.
 # Find current checksums at: https://github.com/galax-io/galaxio-cli/releases/download/v{VERSION}/checksums.txt
-ARG GALAXIO_CLI_CHECKSUM=7414344b5b79f894ef9544da1939aebdf4500c4b3ceb5c986d8058108c5206a6
-ARG GALAXIO_CLI_CHECKSUM_ARM64=d31b4c81c44f009f81bbc514843c3ace9a98c7cea8282e0202ca3dd1e5962a41
+ARG GALAXIO_CLI_CHECKSUM=ac660eb5a97cb088547c024e34b89215db81463b02116a6bdfe0a8c4b4c1f1e2
+ARG GALAXIO_CLI_CHECKSUM_ARM64=5503b16707a0ca486d35e1f8008d51234a4ec7cf72fd8912478564f015432b0e
 
 SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 
